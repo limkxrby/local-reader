@@ -7,6 +7,7 @@ import { sanitizeContent } from './sanitize';
 import { Downloads } from './Downloads';
 import { Reader } from './Reader';
 import { parseOmnivore } from './omnivore';
+import { articleMarkdown, downloadMarkdown } from './research';
 import './library.css';
 import './pocket.css';
 import './organize.css';
@@ -135,6 +136,7 @@ function App() {
           <p>Good reads.<br />Yours to keep.</p>
           <small>No account. No tracking.<br />Saved text stays in this browser.</small>
           <button disabled={busy || loading} onClick={() => void exportLibrary()}>Export backup ↗</button>
+          <button disabled={busy || loading || !filtered.length} onClick={() => { downloadMarkdown(filtered.map(articleMarkdown).join('\n---\n\n'), 'local-reader-research.md'); setMessage(`Markdown download started for ${filtered.length} articles in the current view.`); }}>Export current view as Markdown</button>
           <button disabled={busy || loading} onClick={() => upload.current?.click()}>Restore backup</button>
           <button disabled={busy || loading} onClick={() => pocketUpload.current?.click()}>Import Pocket CSV</button>
           <button disabled={busy || loading} onClick={() => omnivoreUpload.current?.click()}>Import Omnivore folder</button>

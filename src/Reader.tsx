@@ -3,6 +3,7 @@ import type { Article, Annotation } from './model';
 import { sanitizeContent } from './sanitize';
 import { updateArticle } from './storage';
 import { captureSelection, renderHighlights } from './annotations';
+import { articleMarkdown, downloadMarkdown, researchBrief } from './research';
 
 function HighlightNote({ highlight, save, remove, matched }: { highlight: Annotation; save: (note: string) => void; remove: () => void; matched: boolean }) {
   const [note, setNote] = useState(highlight.note);
@@ -36,6 +37,8 @@ export function Reader({ article, refresh, message }: { article: Article; refres
   }, [article.content, article.annotations, article.url]);
   return <fieldset className="reader-editor" disabled={saving} aria-busy={saving}>
     <div className="reader-actions">
+      <button onClick={() => { downloadMarkdown(articleMarkdown(article), 'local-reader-article.md'); message('Markdown download started with saved notes, highlights, and source link.'); }}>Export Markdown</button>
+      <button onClick={() => { void navigator.clipboard.writeText(researchBrief(article)).then(() => message('Research brief copied. Paste it into your AI assistant when ready.'), () => message('Clipboard unavailable. Export Markdown to share this source instead.')); }}>Copy research brief</button>
       <button onClick={() => void change(a => ({ ...a, favorite: !a.favorite }))}>{article.favorite ? '★ Unfavorite' : '☆ Favorite'}</button>
       <button onClick={() => void change(a => ({ ...a, state: a.state === 'read' ? 'unread' : 'read' }))}>{article.state === 'read' ? 'Mark unread' : 'Mark read'}</button>
       <button onClick={() => void change(a => ({ ...a, state: a.state === 'archived' ? 'unread' : 'archived' }))}>{article.state === 'archived' ? 'Unarchive' : 'Archive'}</button>
