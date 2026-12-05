@@ -95,7 +95,7 @@ Acceptance criteria:
 8. Restricted pages, extraction failures and empty pages show a clear message; nothing crashes.
 9. Existing data, backups (v1–v3) and all baseline tests keep working. No new permissions or dependencies.
 
-## Phase 2 — AI Context Builder (implemented, awaiting owner review)
+## Phase 2 — AI Context Builder (complete, commit `aa948d9`)
 
 Acceptance criteria:
 
@@ -121,11 +121,33 @@ Acceptance criteria:
 
 Deferred to Phase 3: **Save context package** (it needs the live-reference vs snapshot design of Phase 3).
 
-## Phase 3 — Research Workspaces (awaiting approval)
+## Phase 3 — Research Workspaces (implemented, awaiting owner review)
 
-Collections, saved context packages (live references vs snapshots), Research Library redesign in the new
-visual language (the library keeps its 1.x look during Phase 1), backup coverage for collections and
-packages, migration and recovery tests.
+Acceptance criteria:
+
+1. **Collections**: create (with suggested names), rename, describe, archive and unarchive, delete. Each shows
+   its name, description, number of sources, estimated total tokens, last-modified date and saved packages.
+2. Add existing articles from a picker or from the reader; reorder (keyboard-accessible buttons), move to
+   another collection, remove. Removing an article from a collection, or deleting a collection, never deletes
+   the article. Search covers titles, text, highlights and notes; filter and sort the sources.
+3. **Build AI context** from the selected sources of a collection (up to 50), in collection order, in the
+   Context Builder. Export a collection as Markdown.
+4. **Context packages** store the source references and order, content modes and chosen passages or sections,
+   research objective, prompt template, custom instructions, highlight and note choices, budget and
+   optimisation settings, and an optional collection.
+5. Two clearly labelled kinds: **live references** (saved articles read again when opened) and **snapshots**
+   (exact text stored). A source becomes a live reference only when its text is the unedited library copy;
+   otherwise it is kept as a snapshot and the reason is shown before saving.
+6. Opening a package always shows a review first. A live source whose title, text, highlights or notes changed
+   is reported as changed, a removed or trashed source as unavailable (left out); chosen passages are found
+   again by content and lost ones are counted. Nothing is silently substituted.
+7. **Backups** include collections and context packages next to articles, highlights, notes, prompts and AI
+   settings. The format stays version 3 with optional keys, so 1.x and earlier 2.0 backups still restore.
+   Malformed files and repeated ids are rejected with a message; a failed restore changes nothing; existing
+   records always win over backup copies.
+8. Database version 3 only adds the collections and packages stores; version 1 and 2 data upgrades unchanged.
+9. The Research Library uses the 2.0 visual language (shared theme with the Context Builder), with dark mode,
+   a narrow-window layout and accessible contrast. No new dependencies or permissions.
 
 ## Phase 4 — Advanced tools (separate approval required)
 

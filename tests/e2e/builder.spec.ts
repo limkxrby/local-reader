@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { join } from 'node:path';
-import { clipboard, extensionRequests, launch, openPopup, shots } from './helpers';
+import { clipboard, extensionRequests, launch, openPopup, shots, storedDraft } from './helpers';
 
 // AI Context Builder (Phase 2) checks against the built extension in Chromium.
 
@@ -133,6 +133,11 @@ test('collects selected tabs into a research package with budgets, content modes
     for (const leaked of ['SECRET-TOKEN-123', 'me@private.test', 'Accept all cookies']) expect(copied).not.toContain(leaked);
 
     // The workspace survives a reload; removal can be undone.
+    // Edits are saved shortly after they happen; wait for that save, then reload.
+    await expect.poll(async () => {
+      const saved = (await storedDraft(builder, 'workspace')) as { value?: { budget: number; sources: { selected: number[] }[] } } | undefined;
+      return saved?.value && [saved.value.sources.length, saved.value.budget, saved.value.sources.some(s => s.selected.length === 2)];
+    }).toEqual([3, 2000, true]);
     await builder.reload();
     await expect(items).toHaveCount(3);
     await expect(builder.getByLabel('Target token budget')).toHaveValue('custom');

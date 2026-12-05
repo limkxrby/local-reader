@@ -163,7 +163,7 @@ export function blocksOf(content: string): Block[] {
 
 // ---------- Optimisation ----------
 
-const fingerprint = (text: string) => text.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
+export const fingerprint = (text: string) => text.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
 const plain = (text: string) => text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`>#|]/g, '').replace(/^[-+]\s+/gm, '').replace(/\s+/g, ' ').trim();
 
 // Short, standalone lines that are page furniture rather than content.
@@ -289,7 +289,7 @@ export function prepareSource(item: WorkspaceSource, options: OptimizeOptions, s
 
 // ---------- Duplicates ----------
 
-function hash(text: string): string {
+export function hash(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   return `${text.length}:${(h >>> 0).toString(36)}`;

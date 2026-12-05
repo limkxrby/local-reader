@@ -145,7 +145,7 @@ test('reads offline, searches, restores a backup, and imports Pocket bookmarks',
     await writeFile(join(omniFolder, 'content/omni.html'), '<p>Imported offline text from Omnivore.</p>');
     await writeFile(join(omniFolder, 'highlights/omni.md'), '> Imported quote\n\nImported annotation');
     await reader.getByLabel('Choose Omnivore export folder').setInputFiles(omniFolder);
-    await expect(reader.getByRole('dialog')).toContainText('OMNIVORE IMPORT');
+    await expect(reader.getByRole('dialog')).toContainText('Omnivore import');
     await reader.getByRole('button', { name: 'Import bookmarks', exact: true }).click();
     await expect(reader.getByText('5 saved', { exact: true })).toBeVisible();
     await reader.getByRole('heading', { name: 'Omnivore research', exact: true }).click();

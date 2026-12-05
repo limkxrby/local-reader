@@ -2,15 +2,22 @@ import { openDB } from 'idb';
 import { validateArticle, type Article, type ArticleInput, type BackupContents } from './model';
 import { validatePrompt, validateSettings, type AiSettings, type PromptTemplate } from './prompts';
 import { validateWorkspace, type Workspace } from './workspace';
+import { MAX_COLLECTIONS, validateCollection, validatePackage, type Collection, type ContextPackage } from './collections';
 
-// Version 2 (Local Reader 2.0) only adds stores; the articles store is never touched.
-const db = () => openDB('local-reader', 2, {
+// Versions 2 and 3 (Local Reader 2.0) only add stores; the articles store is never touched.
+// Every connection opens through here so the stores are always created first.
+const db = (blocking?: () => void) => openDB('local-reader', 3, {
+  ...(blocking ? { blocking } : {}),
   upgrade(database, oldVersion) {
     if (oldVersion < 1) database.createObjectStore('articles', { keyPath: 'url' });
     if (oldVersion < 2) {
       database.createObjectStore('prompts', { keyPath: 'id' });
       database.createObjectStore('settings', { keyPath: 'key' });
       database.createObjectStore('drafts', { keyPath: 'id' });
+    }
+    if (oldVersion < 3) {
+      database.createObjectStore('collections', { keyPath: 'id' });
+      database.createObjectStore('packages', { keyPath: 'id' });
     }
   },
 });
@@ -97,21 +104,143 @@ export async function saveWorkspace(workspace: Workspace): Promise<void> {
   finally { database.close(); }
 }
 
+// A connection the Context Builder keeps open, so a change still waiting to be saved can
+// be written synchronously while the page is closing. It closes itself if a newer
+// version of Local Reader needs to upgrade the database.
+export async function openWorkspaceWriter(): Promise<{ save: (workspace: Workspace) => void; close: () => void }> {
+  let closed = false;
+  const database = await db(() => { closed = true; database.close(); });
+  return {
+    save(workspace) {
+      if (closed) return;
+      try {
+        // Committed explicitly: the page may be gone before an implicit commit.
+        const tx = database.transaction('drafts', 'readwrite');
+        void tx.store.put({ id: 'workspace', value: workspace, updatedAt: Date.now() }).catch(() => undefined);
+        tx.commit();
+        tx.done.catch(() => undefined);
+      } catch { /* the database is closing */ }
+    },
+    close() { closed = true; database.close(); },
+  };
+}
+
+// ---------- Collections ----------
+
+export async function listCollections(): Promise<Collection[]> {
+  const database = await db();
+  try {
+    const items: Collection[] = [];
+    for (const value of await database.getAll('collections')) { try { items.push(validateCollection(value)); } catch { /* skip a damaged record */ } }
+    return items.sort((x, y) => x.name.localeCompare(y.name));
+  } finally { database.close(); }
+}
+
+export async function createCollection(value: Collection): Promise<void> {
+  const collection = validateCollection(value);
+  const database = await db();
+  try {
+    const tx = database.transaction('collections', 'readwrite');
+    if (await tx.store.count() >= MAX_COLLECTIONS) throw new Error(`You can keep up to ${MAX_COLLECTIONS} collections.`);
+    // Awaited together so a failed add (which aborts the transaction) is not left unhandled.
+    await Promise.all([tx.store.add(collection), tx.done]);
+  } finally { database.close(); }
+}
+
+// Read and written in one transaction so changes made in another tab are not lost.
+export async function updateCollection(id: string, change: (current: Collection) => Collection): Promise<Collection> {
+  const database = await db();
+  try {
+    const tx = database.transaction('collections', 'readwrite');
+    const current = await tx.store.get(id);
+    if (!current) throw new Error('This collection no longer exists.');
+    const next = validateCollection({ ...change(validateCollection(current)), id, updatedAt: Date.now() });
+    await tx.store.put(next);
+    await tx.done;
+    return next;
+  } finally { database.close(); }
+}
+
+// Deleting a collection keeps its articles and its saved packages; the packages are unlinked.
+export async function deleteCollection(id: string): Promise<void> {
+  const database = await db();
+  try {
+    const tx = database.transaction(['collections', 'packages'], 'readwrite');
+    await tx.objectStore('collections').delete(id);
+    const packages = tx.objectStore('packages');
+    for (const value of await packages.getAll()) {
+      if (value?.collectionId === id) await packages.put({ ...value, collectionId: '' });
+    }
+    await tx.done;
+  } finally { database.close(); }
+}
+
+// ---------- Context packages ----------
+
+export async function listPackages(): Promise<ContextPackage[]> {
+  const database = await db();
+  try {
+    const items: ContextPackage[] = [];
+    for (const value of await database.getAll('packages')) { try { items.push(validatePackage(value)); } catch { /* skip a damaged record */ } }
+    return items.sort((x, y) => y.updatedAt - x.updatedAt);
+  } finally { database.close(); }
+}
+
+export async function savePackage(value: ContextPackage): Promise<void> {
+  const pkg = validatePackage(value);
+  const database = await db();
+  try { await database.put('packages', pkg); } finally { database.close(); }
+}
+
+export async function deletePackage(id: string): Promise<void> {
+  const database = await db();
+  try { await database.delete('packages', id); } finally { database.close(); }
+}
+
+// Saved articles chosen in the library, handed to the Context Builder once.
+export async function saveHandoff(urls: string[]): Promise<void> {
+  const database = await db();
+  try { await database.put('drafts', { id: 'handoff', urls: urls.slice(0, 50), createdAt: Date.now() }); }
+  finally { database.close(); }
+}
+
+export async function takeHandoff(): Promise<string[]> {
+  const database = await db();
+  try {
+    const tx = database.transaction('drafts', 'readwrite');
+    const record = await tx.store.get('handoff');
+    await tx.store.delete('handoff');
+    await tx.done;
+    return Array.isArray(record?.urls) ? record.urls.filter((u: unknown): u is string => typeof u === 'string') : [];
+  } finally { database.close(); }
+}
+
 // One transaction across all stores: a failed restore changes nothing.
-// Existing articles and prompts always win; settings are restored only when none exist.
-export async function restoreBackup(contents: BackupContents): Promise<{ articles: number; prompts: number }> {
+// Existing records always win; settings are restored only when none exist.
+export async function restoreBackup(contents: BackupContents & { collections?: Collection[]; packages?: ContextPackage[] }): Promise<{ articles: number; prompts: number; collections: number; packages: number }> {
   const articles = contents.articles.map(validateArticle);
   const prompts = contents.prompts.map(validatePrompt);
+  const collections = (contents.collections ?? []).map(validateCollection);
+  const packages = (contents.packages ?? []).map(validatePackage);
   const settings = contents.settings ? validateSettings(contents.settings) : null;
   const database = await db();
   try {
-    const tx = database.transaction(['articles', 'prompts', 'settings'], 'readwrite');
-    const result = { articles: 0, prompts: 0 };
-    for (const article of articles) {
-      if (!(await tx.objectStore('articles').getKey(article.url))) { await tx.objectStore('articles').add(article); result.articles++; }
-    }
-    for (const prompt of prompts) {
-      if (!(await tx.objectStore('prompts').getKey(prompt.id))) { await tx.objectStore('prompts').add(prompt); result.prompts++; }
+    const tx = database.transaction(['articles', 'prompts', 'settings', 'collections', 'packages'], 'readwrite');
+    const result = { articles: 0, prompts: 0, collections: 0, packages: 0 };
+    const addNew = async (store: 'articles' | 'prompts' | 'collections' | 'packages', key: string, value: unknown) => {
+      if (await tx.objectStore(store).getKey(key)) return;
+      await tx.objectStore(store).add(value as never);
+      result[store]++;
+    };
+    for (const article of articles) await addNew('articles', article.url, article);
+    for (const prompt of prompts) await addNew('prompts', prompt.id, prompt);
+    for (const collection of collections) await addNew('collections', collection.id, collection);
+    for (const pkg of packages) await addNew('packages', pkg.id, pkg);
+    if (await tx.objectStore('collections').count() > MAX_COLLECTIONS) {
+      // Abort explicitly: throwing alone would let the requests already made commit.
+      tx.done.catch(() => undefined);
+      tx.abort();
+      throw new Error(`Restoring would exceed ${MAX_COLLECTIONS} collections. Nothing was changed.`);
     }
     if (settings && !(await tx.objectStore('settings').getKey('ai'))) await tx.objectStore('settings').add({ key: 'ai', value: settings });
     await tx.done;

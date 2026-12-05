@@ -76,8 +76,8 @@ export interface BackupContents { articles: Article[]; prompts: PromptTemplate[]
 
 // 2.0 keeps backup version 3 and adds optional top-level "prompts" and "aiSettings".
 // Local Reader 1.x ignores unknown keys, so it can still restore the articles.
-export function parseBackupContents(source: string): BackupContents {
-  const data = JSON.parse(source);
+export function parseBackupContents(source: string | unknown): BackupContents {
+  const data = typeof source === 'string' ? JSON.parse(source) : source as Record<string, any>;
   if (data?.format !== 'local-reader' || ![1, 2, 3].includes(data?.version) || !Array.isArray(data.articles) || data.articles.length > 10_000) {
     throw new Error('Choose a Local Reader JSON backup (version 1–3; up to 10,000 articles).');
   }
@@ -91,7 +91,9 @@ export function parseBackup(source: string): Article[] {
   return parseBackupContents(source).articles;
 }
 
-export function makeBackup(articles: ArticleInput[], extras: { prompts?: PromptTemplate[]; settings?: AiSettings } = {}): string {
+// Collections and packages (2.0) are validated in backup.ts so this module stays small for the page extractor.
+export function makeBackup(articles: ArticleInput[], extras: { prompts?: PromptTemplate[]; settings?: AiSettings; collections?: unknown[]; packages?: unknown[] } = {}): string {
   return JSON.stringify({ format: 'local-reader', version: 3, exportedAt: new Date().toISOString(), articles,
-    ...(extras.prompts ? { prompts: extras.prompts } : {}), ...(extras.settings ? { aiSettings: extras.settings } : {}) }, null, 2);
+    ...(extras.prompts ? { prompts: extras.prompts } : {}), ...(extras.settings ? { aiSettings: extras.settings } : {}),
+    ...(extras.collections ? { collections: extras.collections } : {}), ...(extras.packages ? { contextPackages: extras.packages } : {}) }, null, 2);
 }

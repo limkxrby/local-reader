@@ -6,7 +6,9 @@ import { validateArticle, type Article } from './model';
 import { PLATFORMS, platformTarget, type PlatformId } from './platforms';
 import { NO_TEMPLATE, findPrompt, type AiSettings, type PromptTemplate } from './prompts';
 import { downloadMarkdown } from './research';
-import { clearDraft, getDraft, getWorkspace, listArticles, saveWorkspace, updateSettings } from './storage';
+import { clearDraft, deletePackage, getDraft, getWorkspace, listArticles, listCollections, listPackages, openWorkspaceWriter, savePackage, saveWorkspace, takeHandoff, updateSettings } from './storage';
+import { resolvePackage, workspaceFromPackage, type Collection, type ContextPackage, type ResolvedSource } from './collections';
+import { OpenPackages, ReviewPackage, SavePackage } from './Packages';
 import { TemplateSelect } from './TemplateSelect';
 import { TOKEN_ESTIMATE_NOTE, countWords, estimateTokens, formatNumber, formatTokens } from './tokens';
 import {
@@ -39,7 +41,12 @@ function addSources(ws: Workspace, list: ContextSource[]) {
 export function Builder({ settings, prompts, articles, say, templateId, setTemplateId }: { settings: AiSettings; prompts: PromptTemplate[]; articles: Article[]; say: (text: string) => void; templateId: string; setTemplateId: (id: string) => void }) {
   const [ws, setWs] = useState<Workspace | null>(null);
   const [selectedId, setSelectedId] = useState('');
-  const [dialog, setDialog] = useState<'collect' | 'saved' | null>(null);
+  const [dialog, setDialog] = useState<'collect' | 'saved' | 'save-package' | 'packages' | null>(null);
+  const [review, setReview] = useState<{ pkg: ContextPackage; resolved: ResolvedSource[] } | null>(null);
+  const [loaded, setLoaded] = useState<ContextPackage | null>(null);
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [packages, setPackages] = useState<ContextPackage[]>([]);
+  const [generation, setGeneration] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loadError, setLoadError] = useState('');
   const [library, setLibrary] = useState(articles);
@@ -58,35 +65,49 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
       let next = fallback;
       try { next = await getWorkspace(fallback); } catch { setLoadError('Your previous sources could not be opened. Your library is unchanged.'); }
       const params = new URLSearchParams(location.search);
-      let incoming: ContextSource | null = null;
+      let incoming: ContextSource[] = [];
+      let packageId = '';
       try {
         if (params.get('source') === 'draft') {
           const draft = await getDraft();
-          if (draft) { incoming = fromArticle(draft.article, draft.createdAt); await clearDraft(); }
+          if (draft) { incoming = [fromArticle(draft.article, draft.createdAt)]; await clearDraft(); }
           else if (!next.sources.length) setLoadError('The page preview is no longer available. Open the page and use Preview & edit again.');
         } else if (params.get('article')) {
           const article = (await listArticles()).find(a => a.url === params.get('article') && !a.deleted);
-          if (article) incoming = sourceFromArticle(article);
+          if (article) incoming = [sourceFromArticle(article)];
           else setLoadError('That saved article is no longer in your library.');
-        }
+        } else if (params.get('source') === 'handoff') {
+          const urls = await takeHandoff();
+          const saved = new Map((await listArticles()).filter(a => !a.deleted && a.text).map(a => [a.url, a]));
+          incoming = urls.flatMap(url => saved.has(url) ? [sourceFromArticle(saved.get(url)!)] : []);
+          if (!incoming.length) setLoadError('The chosen articles are no longer available. Choose them again in your library.');
+        } else if (params.get('package')) packageId = params.get('package')!;
       } catch { setLoadError('This source could not be opened. Your library is unchanged.'); }
       let selected = next.sources[0]?.id ?? '';
-      if (incoming) {
-        const result = addSources(next, [incoming]);
+      if (incoming.length) {
+        const result = addSources(next, incoming);
         next = result.ws;
         const item = result.added[0] ?? result.skipped[0];
         if (item) selected = item.id;
-        const others = next.sources.filter(s => s.id !== item?.id && s.included).length;
-        if (result.added[0] && others) {
-          const id = result.added[0].id;
-          setNotice({ text: `Added “${clip(incoming.title, 60)}”. ${others} earlier source${others === 1 ? ' is' : 's are'} also included.`, action: { label: 'Use only this page', run: () => { setWs(w => w && { ...w, sources: w.sources.map(s => ({ ...s, included: s.id === id })) }); setNotice(null); } } });
-        } else if (result.skipped[0]) setNotice({ text: 'This page is already in your sources. The existing copy is kept.' });
-        else if (result.full) setNotice({ text: `The Context Builder holds up to ${MAX_SOURCES} sources. Remove one to add this page.` });
+        const ids = new Set([...result.added, ...result.skipped].map(s => s.id));
+        const others = next.sources.filter(s => !ids.has(s.id) && s.included).length;
+        const what = incoming.length === 1 ? `“${clip(incoming[0].title, 60)}”` : `${result.added.length} article${result.added.length === 1 ? '' : 's'}`;
+        const extra = `${result.skipped.length ? ` ${result.skipped.length} already in your sources ${result.skipped.length === 1 ? 'was' : 'were'} kept.` : ''}${result.full ? ` ${result.full} not added: the limit is ${MAX_SOURCES} sources.` : ''}`;
+        if (result.added.length && others) {
+          setNotice({ text: `Added ${what}. ${others} earlier source${others === 1 ? ' is' : 's are'} also included.${extra}`, action: { label: incoming.length === 1 ? 'Use only this page' : 'Use only these', run: () => { setWs(w => w && { ...w, sources: w.sources.map(s => ({ ...s, included: ids.has(s.id) })) }); setNotice(null); } } });
+        } else if (result.added.length) { if (extra) setNotice({ text: `Added ${what}.${extra}` }); }
+        else if (result.skipped.length) setNotice({ text: incoming.length === 1 ? 'This page is already in your sources. The existing copy is kept.' : `These articles are already in your sources.${extra}` });
+        else if (result.full) setNotice({ text: `The Context Builder holds up to ${MAX_SOURCES} sources. Remove one to add more.` });
       }
       setWs(next);
       setSelectedId(selected);
       if (next.promptId === NO_TEMPLATE || findPrompt(next.promptId, prompts)) setTemplateId(next.promptId);
       if (params.get('collect')) setDialog('collect');
+      if (packageId) {
+        const pkg = (await listPackages().catch(() => [])).find(p => p.id === packageId);
+        if (pkg) await openPackage(pkg);
+        else setLoadError('That context package no longer exists.');
+      }
       if (location.search) history.replaceState(null, '', location.pathname + location.hash);
     })();
   }, []);
@@ -95,15 +116,32 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
   useEffect(() => { setWs(w => w && w.promptId !== templateId ? { ...w, promptId: templateId } : w); }, [templateId]);
 
   // Saved on this device shortly after each change, so a reload keeps the sources.
+  // A change still waiting for its timer is written at once when the page is hidden or closed.
   const firstSave = useRef(true);
+  const pending = useRef<Workspace | null>(null);
   useEffect(() => {
     if (!ws) return;
+    pending.current = ws;
     const timer = setTimeout(() => {
+      pending.current = null;
       saveWorkspace(ws).catch(() => say('Your sources could not be stored on this device. They stay open in this tab.'));
     }, firstSave.current ? 0 : 400);
     firstSave.current = false;
     return () => clearTimeout(timer);
   }, [ws]);
+  useEffect(() => {
+    let writer: Awaited<ReturnType<typeof openWorkspaceWriter>> | null = null;
+    let active = true;
+    openWorkspaceWriter().then(w => { if (active) writer = w; else w.close(); }).catch(() => undefined);
+    const flush = (event: Event) => {
+      if (!pending.current || !writer || (event.type === 'visibilitychange' && document.visibilityState !== 'hidden')) return;
+      writer.save(pending.current);
+      pending.current = null;
+    };
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('pagehide', flush);
+    return () => { active = false; writer?.close(); document.removeEventListener('visibilitychange', flush); window.removeEventListener('pagehide', flush); };
+  }, []);
 
   // The latest sources, so additions made between renders are counted correctly.
   const wsRef = useRef(ws);
@@ -111,6 +149,31 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
   const deferred = useDeferredValue(ws);
   const report = useMemo(() => deferred ? buildPackage(deferred, findPrompt(deferred.promptId, prompts)) : null, [deferred, prompts]);
   const existing = useMemo(() => new Set((ws?.sources ?? []).map(s => comparableUrl(s.source.url))), [ws?.sources]);
+
+  // Live references are read again from the library and every difference is shown first.
+  async function openPackage(pkg: ContextPackage) {
+    const fresh = await listArticles().catch(() => library);
+    setLibrary(fresh);
+    setDialog(null);
+    setReview({ pkg, resolved: resolvePackage(pkg, fresh) });
+  }
+  function confirmPackage() {
+    if (!review) return;
+    const next = workspaceFromPackage(review.pkg, review.resolved);
+    setWs(next);
+    setSelectedId(next.sources[0]?.id ?? '');
+    if (next.promptId === NO_TEMPLATE || findPrompt(next.promptId, prompts)) setTemplateId(next.promptId);
+    setLoaded(review.pkg);
+    setGeneration(g => g + 1);
+    const left = review.resolved.filter(r => !r.item).length;
+    setNotice({ text: `Opened “${clip(review.pkg.name, 60)}”.${left ? ` ${left} unavailable source${left === 1 ? ' was' : 's were'} left out.` : ''}` });
+    setReview(null);
+  }
+  async function showPackages(which: 'save-package' | 'packages') {
+    const [c, p, a] = await Promise.all([listCollections().catch(() => []), listPackages().catch(() => []), listArticles().catch(() => library)]);
+    setCollections(c); setPackages(p); setLibrary(a);
+    setDialog(which);
+  }
 
   if (!ws || !report) return <p role="status" className="muted">Opening sources…</p>;
 
@@ -191,6 +254,18 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
       if (added[0]) setSelectedId(added[0].id);
       say(`Added ${added.length} saved article${added.length === 1 ? '' : 's'}.${full ? ` ${full} not added: the limit is ${MAX_SOURCES} sources.` : ''}`);
     }} />}
+    {dialog === 'save-package' && <SavePackage ws={ws} library={library} collections={collections} loaded={loaded} onClose={() => setDialog(null)} onSave={async pkg => {
+      await savePackage(pkg);
+      setLoaded(pkg); setDialog(null);
+      say(`Saved the package “${clip(pkg.name, 60)}” on this device.`);
+    }} />}
+    {dialog === 'packages' && <OpenPackages packages={packages} collections={collections} onClose={() => setDialog(null)} onOpen={pkg => void openPackage(pkg)} onDelete={async pkg => {
+      await deletePackage(pkg.id);
+      setPackages(list => list.filter(p => p.id !== pkg.id));
+      if (loaded?.id === pkg.id) setLoaded(null);
+      say(`Deleted the package “${clip(pkg.name, 60)}”. Its sources are still in your library.`);
+    }} />}
+    {review && <ReviewPackage pkg={review.pkg} resolved={review.resolved} replacing={ws.sources.length} onClose={() => setReview(null)} onConfirm={confirmPackage} />}
   </>;
   const openDialog = async (which: 'collect' | 'saved') => {
     if (which === 'saved') setLibrary(await listArticles().catch(() => library));
@@ -205,6 +280,7 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
     <div className="empty-actions">
       <button type="button" className="primary" onClick={() => void openDialog('collect')}>Collect open tabs</button>
       <button type="button" onClick={() => void openDialog('saved')}>Add saved articles</button>
+      <button type="button" onClick={() => void showPackages('packages')}>Open a saved package</button>
     </div>
     <p className="muted small">You can also open any page, then choose <strong>Preview &amp; edit</strong> from the Local Reader toolbar button.</p>
   </section> : <div className="workspace">
@@ -215,6 +291,7 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
       <div className="add-row">
         <button type="button" onClick={() => void openDialog('collect')}>Collect tabs</button>
         <button type="button" onClick={() => void openDialog('saved')}>Add saved</button>
+        <button type="button" onClick={() => void showPackages('packages')}>Packages</button>
       </div>
       {loadError && <p className="error" role="alert">{loadError}</p>}
       {notice && <div className="notice" role="status"><span>{notice.text}</span>{notice.action && <button type="button" className="link" onClick={notice.action.run}>{notice.action.label}</button>}<button type="button" className="icon" aria-label="Dismiss" onClick={() => setNotice(null)}>✕</button></div>}
@@ -262,7 +339,7 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
           <label><input type="checkbox" checked={ws.includeHighlights && highlightCount > 0} disabled={!highlightCount} onChange={e => update({ includeHighlights: e.target.checked })} /> Include highlights ({highlightCount})</label>
           <label><input type="checkbox" checked={ws.includeNotes && noteCount > 0} disabled={!noteCount} onChange={e => update({ includeNotes: e.target.checked })} /> Include notes ({noteCount})</label>
         </div>
-        <Budget value={ws.budget} onChange={budget => update({ budget })} />
+        <Budget key={generation} value={ws.budget} onChange={budget => update({ budget })} />
         <fieldset className="optimize">
           <legend>Optimisation</legend>
           <label className="check"><input type="checkbox" checked={ws.optimize.enabled} onChange={e => update({ optimize: { ...ws.optimize, enabled: e.target.checked } })} /> Optimise content {report.savedTokens > 0 && <span className="muted">({ws.optimize.enabled ? 'saves' : 'would save'} {formatTokens(report.savedTokens)})</span>}</label>
@@ -289,7 +366,9 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
         <div className="actions">
           <button type="button" className="primary" disabled={!report.output} onClick={() => void copy(false)}>Copy context</button>
           <button type="button" disabled={!report.output} onClick={download}>Download Markdown</button>
+          <button type="button" onClick={() => void showPackages('save-package')}>Save package</button>
         </div>
+        {loaded && <p className="muted small">Opened from the package “{clip(loaded.name, 60)}”.</p>}
         <div className="open-row">
           <label className="visually-hidden" htmlFor="builder-platform">AI assistant to open</label>
           <select id="builder-platform" value={platform} onChange={e => { setPlatform(e.target.value as PlatformId); void updateSettings({ preferredPlatform: e.target.value as PlatformId }); }}>

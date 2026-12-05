@@ -8,6 +8,7 @@ import { hasTabAccess, removeTabAccess } from './tabs';
 import { TemplateSelect } from './TemplateSelect';
 import { TOKEN_ESTIMATE_NOTE } from './tokens';
 import { Builder } from './ContextWorkspace';
+import './theme.css';
 import './context.css';
 
 type View = 'builder' | 'prompts' | 'settings';

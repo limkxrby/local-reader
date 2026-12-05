@@ -6,7 +6,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 // Shared harness for the 2.0 browser tests. All websites are served by Playwright
 // routes and DNS is blocked, so nothing contacts the real internet.
 
-export const shots = resolve('docs/screenshots/phase-2');
+export const shots = resolve('docs/screenshots/phase-3');
 export const paragraph = 'Local research works best when sources stay close at hand. Researchers save pages, mark passages and return to them when writing. A clean copy keeps the argument readable without menus or advertising. ';
 export const article = (extra = '') => `<html><head><title>Field guide | Example News</title>
 <meta property="article:published_time" content="2025-06-01T10:00:00Z"><meta name="author" content="Dana Writer"></head><body>
@@ -94,3 +94,15 @@ export async function clipboard(context: BrowserContext) {
   await reader.close();
   return text;
 }
+
+// Reads a record from the extension's database, for waiting on the debounced workspace save.
+export const storedDraft = (page: Page, id: string) => page.evaluate(key => new Promise<unknown>((done, fail) => {
+  const open = indexedDB.open('local-reader');
+  open.onerror = () => fail(open.error);
+  open.onsuccess = () => {
+    const db = open.result;
+    const get = db.transaction('drafts').objectStore('drafts').get(key);
+    get.onsuccess = () => { db.close(); done(get.result); };
+    get.onerror = () => { db.close(); fail(get.error); };
+  };
+}), id);

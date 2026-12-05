@@ -241,7 +241,7 @@ test('adds Copy for AI, Context Builder and token estimates to saved articles', 
     // A backup now carries prompts and AI settings alongside articles.
     await library.goto(`chrome-extension://${id}/library.html`);
     const download = library.waitForEvent('download');
-    await library.getByRole('button', { name: 'Export backup ↗' }).click();
+    await library.getByRole('button', { name: 'Export backup', exact: true }).click();
     const backup = JSON.parse(await readFile(await (await download).path(), 'utf8'));
     expect(backup).toMatchObject({ format: 'local-reader', version: 3 });
     expect(backup.articles[0].published).toBe('2025-06-01T10:00:00.000Z');
