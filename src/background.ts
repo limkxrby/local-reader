@@ -1,26 +1,5 @@
-import { normalizeUrl, validateArticle, type Article } from './model';
 import { saveArticle } from './storage';
-
-const RESTRICTED = 'This page cannot be read by extensions. Open an ordinary website article instead.';
-
-// Runs the extractor in the tab the user invoked the extension on (activeTab grant).
-// Nothing is saved or sent anywhere.
-export async function extractTab(tab: chrome.tabs.Tab): Promise<Article> {
-  if (tab.id === undefined || !tab.url) throw new Error('Open an article in a normal browser tab first.');
-  let expectedUrl: string;
-  try { expectedUrl = normalizeUrl(tab.url); } catch { throw new Error(RESTRICTED); }
-  try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['extractor.js'] });
-  } catch { throw new Error(RESTRICTED); }
-  const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
-    if (!globalThis.localReaderExtract) throw new Error('The article extractor could not start.');
-    return globalThis.localReaderExtract();
-  } });
-  if (!result || result.result === undefined || result.result === null) throw new Error('No readable article found on this page.');
-  const article = validateArticle(result.result);
-  if (article.url !== expectedUrl) throw new Error('The page changed while reading it. Please try again.');
-  return article;
-}
+import { extractTab } from './tabs';
 
 export async function captureTab(tab: chrome.tabs.Tab): Promise<string> {
   const article = await extractTab(tab);

@@ -1,6 +1,7 @@
 import { openDB } from 'idb';
 import { validateArticle, type Article, type ArticleInput, type BackupContents } from './model';
 import { validatePrompt, validateSettings, type AiSettings, type PromptTemplate } from './prompts';
+import { validateWorkspace, type Workspace } from './workspace';
 
 // Version 2 (Local Reader 2.0) only adds stores; the articles store is never touched.
 const db = () => openDB('local-reader', 2, {
@@ -75,6 +76,25 @@ export async function getDraft(): Promise<{ article: Article; createdAt: number 
     try { return { article: validateArticle(record.article), createdAt: Number(record.createdAt) || Date.now() }; }
     catch { return null; }
   } finally { database.close(); }
+}
+
+export async function clearDraft(): Promise<void> {
+  const database = await db();
+  try { await database.delete('drafts', 'current'); } finally { database.close(); }
+}
+
+// The Context Builder's working set of sources. Kept on this device until the user
+// clears it; it is not part of the library or of backups.
+export async function getWorkspace(fallback: Workspace): Promise<Workspace> {
+  const database = await db();
+  try { return validateWorkspace((await database.get('drafts', 'workspace'))?.value, fallback); }
+  finally { database.close(); }
+}
+
+export async function saveWorkspace(workspace: Workspace): Promise<void> {
+  const database = await db();
+  try { await database.put('drafts', { id: 'workspace', value: workspace, updatedAt: Date.now() }); }
+  finally { database.close(); }
 }
 
 // One transaction across all stores: a failed restore changes nothing.

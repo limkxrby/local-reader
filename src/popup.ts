@@ -150,6 +150,7 @@ save.addEventListener('click', async () => {
 });
 
 $('#library').addEventListener('click', () => open('library.html'));
+$('#collect').addEventListener('click', () => open('context.html?collect=1'));
 $('#builder').addEventListener('click', () => open('context.html'));
 $('#prompts').addEventListener('click', () => open('context.html#prompts'));
 

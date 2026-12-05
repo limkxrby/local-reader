@@ -73,7 +73,7 @@ token estimates, prompt templates, AI platform shortcuts or multi-source citatio
 
 ---
 
-## Phase 1 — AI Essentials (this phase)
+## Phase 1 — AI Essentials (complete, commit `4e09aa2`)
 
 Acceptance criteria:
 
@@ -95,13 +95,31 @@ Acceptance criteria:
 8. Restricted pages, extraction failures and empty pages show a clear message; nothing crashes.
 9. Existing data, backups (v1–v3) and all baseline tests keep working. No new permissions or dependencies.
 
-## Phase 2 — AI Context Builder (awaiting approval)
+## Phase 2 — AI Context Builder (implemented, awaiting owner review)
 
-Multi-tab collection with per-tab selection and status, duplicate detection, retries, per-source tokens,
-source reordering, content modes (full, excerpts, highlights and notes, metadata only, custom sections),
-token budgets with overage reporting (never silent truncation), optional previewable optimisation.
-The Phase 1 Context Builder is built around a source list so this extends it rather than replacing it.
-Popup gains **Collect tabs**.
+Acceptance criteria:
+
+1. **Collect tabs** (popup and Context Builder) lists open tabs in the current window or all windows with
+   title, website and status. Nothing is selected or read until the user ticks tabs and clicks Collect.
+   Select-all covers readable tabs only.
+2. Restricted pages, extension stores, PDFs, unloaded tabs, repeated addresses and tabs already in the
+   sources show a reason and cannot be selected. Failures show a message and can be retried one by one.
+3. Permissions stay narrow: the optional `tabs` permission is requested on first use (explained first, and
+   removable in Settings); site access is requested for the selected sites at Collect time and removed
+   afterwards unless it was already granted. No new required permissions.
+4. Extraction runs two tabs at a time, at most 25 per collection, with Stop.
+5. The source panel shows each source's citation id, website, estimated tokens and mode, with include/exclude,
+   reorder (keyboard accessible), remove with Undo, duplicate flags (same address or same text) and a
+   source detail/preview.
+6. Content modes per source: full, selected excerpts, custom sections, highlights and notes, metadata only.
+   Selection is deterministic and labelled as verbatim user selection, never as a summary. Gaps are marked.
+7. Budgets of 4k–128k tokens or custom. The summary shows total, budget use, remaining or overage, the
+   largest sources with actions, and all excluded or reduced content. Nothing is cut automatically.
+8. Optional, previewed optimisation: repeated paragraphs, boilerplate lines, same-site repeated short text,
+   whitespace. Headings, code and tables are never changed. Citations and boundaries are preserved.
+9. The workspace persists locally between visits. Existing data, backups and all earlier tests keep working.
+
+Deferred to Phase 3: **Save context package** (it needs the live-reference vs snapshot design of Phase 3).
 
 ## Phase 3 — Research Workspaces (awaiting approval)
 

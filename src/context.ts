@@ -2,6 +2,7 @@ import type { Article } from './model';
 import { htmlToMarkdown } from './markdown';
 import type { PromptTemplate } from './prompts';
 import { estimateTokens, countWords, formatNumber } from './tokens';
+import type { ContentMode } from './workspace';
 
 export interface ContextSource {
   title: string;
@@ -12,6 +13,10 @@ export interface ContextSource {
   content: string; // Markdown
   highlights: { quote: string; note: string }[];
   notes: string;
+  // Set by the Context Builder when only part of the source is included.
+  mode?: ContentMode;
+  coverage?: string;
+  fullTokens?: number;
 }
 
 export interface ContextRequest {
@@ -58,24 +63,35 @@ export function sourceFromArticle(article: Article, options: { captured?: number
 
 export function sourceBlock(source: ContextSource, index: number, request: Pick<ContextRequest, 'includeHighlights' | 'includeNotes'>): string {
   const id = `S${index + 1}`;
+  const mode = source.mode ?? 'full';
   const parts = [`### [${id}] ${line(source.title) || 'Untitled source'}`];
   const meta = [
     `- Source URL: <${source.url.replace(/[<>\s]/g, encodeURIComponent)}>`,
     `- Author: ${line(source.author) || 'Not stated'}`,
     `- Publication date: ${formatDate(source.published) || 'Not stated'}`,
     `- Capture date: ${formatDate(source.captured)}`,
-    `- Length: ${formatNumber(countWords(source.content))} words, about ${formatNumber(estimateTokens(source.content))} tokens (estimate)`,
   ];
+  if (source.coverage) meta.push(`- Included: ${line(source.coverage)}`);
+  const full = source.fullTokens !== undefined && mode !== 'full' ? `; full source about ${formatNumber(source.fullTokens)} tokens` : '';
+  if (mode === 'full' || mode === 'excerpts' || mode === 'sections') {
+    meta.push(`- Length: ${formatNumber(countWords(source.content))} words, about ${formatNumber(estimateTokens(source.content))} tokens (estimate)${full}`);
+  } else if (full) meta.push(`- Length: full source about ${formatNumber(source.fullTokens!)} tokens (estimate), not included`);
   parts.push(meta.join('\n'));
-  parts.push(`#### Extracted content\n\n<source id="${id}">\n${escapeBoundaries(source.content.trim()) || '(No extracted text is available for this source.)'}\n</source>`);
-  if (request.includeHighlights && source.highlights.length) {
+  const heading = mode === 'excerpts' ? 'Selected excerpts' : mode === 'sections' ? 'Selected sections' : 'Extracted content';
+  const empty = mode === 'full' ? '(No extracted text is available for this source.)' : '(No passages were selected for this source.)';
+  if (mode === 'full' || mode === 'excerpts' || mode === 'sections') {
+    parts.push(`#### ${heading}\n\n<source id="${id}">\n${escapeBoundaries(source.content.trim()) || empty}\n</source>`);
+  }
+  const includeHighlights = mode === 'highlights' || (mode !== 'metadata' && request.includeHighlights);
+  const includeNotes = mode === 'highlights' || (mode !== 'metadata' && request.includeNotes);
+  if (includeHighlights && source.highlights.length) {
     const items = source.highlights.map(h => {
       const quote = escapeBoundaries(h.quote.trim()).split(/\r?\n/).map(l => `> ${l}`).join('\n');
       return h.note.trim() ? `${quote}\n\nNote: ${escapeBoundaries(h.note.trim())}` : quote;
     });
     parts.push(`#### User highlights\n\n<highlights source="${id}">\n${items.join('\n\n')}\n</highlights>`);
   }
-  if (request.includeNotes && source.notes.trim()) {
+  if (includeNotes && source.notes.trim()) {
     parts.push(`#### User notes\n\n<notes source="${id}">\n${escapeBoundaries(source.notes.trim())}\n</notes>`);
   }
   return parts.join('\n\n');

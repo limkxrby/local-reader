@@ -55,6 +55,18 @@ Local Reader 2.0 prepares web pages as AI-ready context. Everything runs on this
 - Token counts are local estimates (about four characters per token, with CJK handled separately). Each model's tokenizer differs.
 - Backups now also include custom prompts and AI settings. The format stays version 3, so Local Reader 1.x can still restore the articles from them.
 
+### AI Context Builder (2.0, in development)
+
+The Context Builder (`context.html`) turns several pages into one research package.
+
+- **Collect tabs** (popup or Context Builder): lists open tabs in this window or all windows, with title, website and status. Tick the tabs to read, or select all readable ones; nothing is read until you choose Collect. Restricted browser pages, extension stores, PDFs, unloaded tabs and repeated addresses are shown with the reason and cannot be selected. Failed tabs can be retried individually. Pages are read two at a time, up to 25 per collection.
+- **Permissions**: listing tabs needs Chrome's optional `tabs` permission, requested on first use and removable in Settings. Reading a tab needs access to its site, requested for the selected sites only when you click Collect, and removed again when the collection finishes (unless you had already granted it).
+- **Sources**: up to 50 sources from collected tabs, saved articles (**Add saved**) and **Preview & edit**. Include or exclude each source, reorder with the arrow buttons, remove (with Undo), and see each source's estimated tokens. Sources with the same address or the same text are flagged as duplicates.
+- **Content modes** per source: full content, selected excerpts (passages you tick, quoted word for word), custom sections (split at headings), highlights and notes only, or metadata only. Gaps are marked `[…]` and each source states what was included. Nothing is summarised.
+- **Token budgets**: 4,000 to 128,000 tokens or a custom value. The summary shows total, remaining capacity or overage, the largest sources with quick actions, and every excluded or reduced source. Content is never cut automatically.
+- **Optional optimisation**, previewed before it is applied: removes repeated paragraphs, common boilerplate lines (share and newsletter prompts) and short text repeated across pages of the same site, and tidies whitespace. Headings, code blocks and tables are never changed. Each source lists exactly what is removed.
+- The workspace is kept on this device between visits until you remove sources or choose **Clear all**. It is not included in backups. Saved context packages are planned for Phase 3.
+
 ## Organize and annotate
 
 Open an article to edit its title and tags, favorite it, mark it read/unread, archive it, or move it to Trash. Use the library's Show, Tag and Sort controls to find items. Trash is recoverable and included in backups; this version does not permanently purge individual articles.
@@ -65,7 +77,7 @@ For Omnivore, unzip the original export first and choose **Import Omnivore folde
 
 ## Privacy and durability
 
-Only `activeTab`, `scripting`, and `contextMenus` are required. Batch downloads declare optional HTTP/HTTPS host access and request only the sites in the selected batch, directly from the download button. Browser-granted site permissions persist until revoked in extension settings. There is no background crawling, telemetry, remote fonts, or remote code. IndexedDB does not require the `storage` permission. Capturing a page is initiated by the user, and sanitization strips forms, scripts, images, iframes, inline styles, and resource-loading attributes. CSP blocks images and frames; HTTP/HTTPS connections are allowed for explicit downloads.
+Only `activeTab`, `scripting`, and `contextMenus` are required. Batch downloads declare optional HTTP/HTTPS host access and request only the sites in the selected batch, directly from the download button. Browser-granted site permissions persist until revoked in extension settings. Collect tabs uses the optional `tabs` permission, requested on first use, and temporary access to the selected sites, removed when the collection finishes. There is no background crawling, telemetry, remote fonts, or remote code. IndexedDB does not require the `storage` permission. Capturing a page is initiated by the user, and sanitization strips forms, scripts, images, iframes, inline styles, and resource-loading attributes. CSP blocks images and frames; HTTP/HTTPS connections are allowed for explicit downloads.
 
 ## Download imported bookmarks
 
@@ -84,7 +96,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-On a fresh Linux environment use `npx playwright install --with-deps chromium`. `tests/e2e/ai.spec.ts` covers the 2.0 AI features in the real extension: popup extraction, clipboard contents, assistant shortcuts, Context Builder editing and export, prompt management, settings validation, unreadable pages and a large page. It blocks DNS so no real site is contacted, and writes screenshots to `docs/screenshots/phase-1/`. The original browser test verifies IndexedDB persistence, offline reload, search, backup restore, Pocket import, batch download failure/retry, and offline reading after downloading. Unit tests cover extraction, sanitization, backups, CSV parsing, bounded downloads, cancellation, metadata preservation, and local writes. The test build grants access to one fixture domain; native permission prompt acceptance/denial and toolbar/context-menu testing in Chrome and Edge remain manual release checks. The distributed manifest has no required host permissions.
+On a fresh Linux environment use `npx playwright install --with-deps chromium`. `tests/e2e/ai.spec.ts` covers the 2.0 AI features in the real extension: popup extraction, clipboard contents, assistant shortcuts, Context Builder editing and export, prompt management, settings validation, unreadable pages and a large page. `tests/e2e/builder.spec.ts` covers tab collection (selection, restricted and duplicate tabs, failures and retry), reordering, exclusion, budgets and overage, content modes, optimisation, persistence, the tab-permission explanation, saved-article sources and a large collected page. The suites block DNS so no real site is contacted, and write screenshots to `docs/screenshots/phase-2/` (`phase-1/` holds the Phase 1 record). The test build adds the `tabs` permission and example.com site access in place of the user accepting Chrome's prompts; the prompts themselves are a manual check. The original browser test verifies IndexedDB persistence, offline reload, search, backup restore, Pocket import, batch download failure/retry, and offline reading after downloading. Unit tests cover extraction, sanitization, backups, CSV parsing, bounded downloads, cancellation, metadata preservation, and local writes. The test build grants access to one fixture domain; native permission prompt acceptance/denial and toolbar/context-menu testing in Chrome and Edge remain manual release checks. The distributed manifest has no required host permissions.
 
 ## Next milestones
 

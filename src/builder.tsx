@@ -1,163 +1,17 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { copyText } from './ai';
-import { buildContext, formatDate, sourceFromArticle, type ContextSource } from './context';
 import type { Article } from './model';
-import { PLATFORMS, platformTarget, validateCustomPlatformUrl, type PlatformId } from './platforms';
-import { BUILT_IN_PROMPTS, DEFAULT_SETTINGS, NO_TEMPLATE, allPrompts, findPrompt, type AiSettings, type PromptTemplate } from './prompts';
-import { downloadMarkdown } from './research';
-import { deletePrompt, getDraft, getSettings, listArticles, listPrompts, savePrompt, updateSettings } from './storage';
-import { TOKEN_ESTIMATE_NOTE, countWords, estimateTokens, formatNumber, formatTokens } from './tokens';
+import { PLATFORMS, validateCustomPlatformUrl, type PlatformId } from './platforms';
+import { DEFAULT_SETTINGS, NO_TEMPLATE, allPrompts, type AiSettings, type PromptTemplate } from './prompts';
+import { deletePrompt, getSettings, listArticles, listPrompts, savePrompt, updateSettings } from './storage';
+import { hasTabAccess, removeTabAccess } from './tabs';
+import { TemplateSelect } from './TemplateSelect';
+import { TOKEN_ESTIMATE_NOTE } from './tokens';
+import { Builder } from './ContextWorkspace';
 import './context.css';
 
 type View = 'builder' | 'prompts' | 'settings';
 const viewFromHash = (): View => location.hash === '#prompts' ? 'prompts' : location.hash === '#settings' ? 'settings' : 'builder';
-const domain = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
-const slug = (text: string) => text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'context';
-
-function TemplateSelect({ id, value, onChange, prompts, favorites, label }: { id: string; value: string; onChange: (id: string) => void; prompts: PromptTemplate[]; favorites: string[]; label: string }) {
-  const ordered = allPrompts(prompts, favorites);
-  const favs = ordered.filter(p => favorites.includes(p.id));
-  return <label className="field" htmlFor={id}><span>{label}</span>
-    <select id={id} value={value} onChange={e => onChange(e.target.value)}>
-      <option value={NO_TEMPLATE}>No template (sources and rules only)</option>
-      {favs.length > 0 && <optgroup label="Favourites">{favs.map(p => <option key={p.id} value={p.id}>★ {p.name}</option>)}</optgroup>}
-      <optgroup label="Built-in">{BUILT_IN_PROMPTS.filter(p => !favorites.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
-      {prompts.some(p => !favorites.includes(p.id)) && <optgroup label="Your prompts">{prompts.filter(p => !favorites.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>}
-    </select>
-  </label>;
-}
-
-function Builder({ settings, prompts, articles, say, templateId, setTemplateId }: { settings: AiSettings; prompts: PromptTemplate[]; articles: Article[]; say: (text: string) => void; templateId: string; setTemplateId: (id: string) => void }) {
-  const [origin, setOrigin] = useState<ContextSource | null>(null);
-  const [source, setSource] = useState<ContextSource | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [objective, setObjective] = useState('');
-  const [custom, setCustom] = useState('');
-  const [includeHighlights, setIncludeHighlights] = useState(settings.includeHighlights);
-  const [includeNotes, setIncludeNotes] = useState(settings.includeNotes);
-  const [platform, setPlatform] = useState<PlatformId>(settings.preferredPlatform === 'none' ? 'chatgpt' : settings.preferredPlatform);
-  const [loadError, setLoadError] = useState('');
-
-  function load(next: ContextSource) { const value = { ...next, published: formatDate(next.published) }; setOrigin(value); setSource(value); }
-
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    void (async () => {
-      try {
-        if (params.get('source') === 'draft') {
-          const draft = await getDraft();
-          if (draft) load(sourceFromArticle(draft.article, { captured: draft.createdAt }));
-          else setLoadError('The page preview is no longer available. Open the page and use Preview & edit again.');
-        } else if (params.get('article')) {
-          const article = (await listArticles()).find(a => a.url === params.get('article'));
-          if (article) load(sourceFromArticle(article));
-          else setLoadError('That saved article is no longer in your library.');
-        }
-      } catch { setLoadError('This source could not be opened. Your library is unchanged.'); }
-      finally { setLoading(false); }
-    })();
-  }, []);
-
-  // Rebuilding a large export is deferred so typing stays responsive.
-  const inputs = useMemo(() => ({ source, objective, custom, templateId, includeHighlights, includeNotes }), [source, objective, custom, templateId, includeHighlights, includeNotes]);
-  const deferred = useDeferredValue(inputs);
-  const output = useMemo(() => deferred.source ? buildContext({
-    objective: deferred.objective, customInstructions: deferred.custom, template: findPrompt(deferred.templateId, prompts),
-    includeHighlights: deferred.includeHighlights, includeNotes: deferred.includeNotes, sources: [deferred.source],
-  }) : '', [deferred, prompts]);
-  const outputTokens = useMemo(() => estimateTokens(output), [output]);
-  const contentTokens = useMemo(() => estimateTokens(source?.content || ''), [source?.content]);
-  const contentWords = useMemo(() => countWords(source?.content || ''), [source?.content]);
-  const template = findPrompt(templateId, prompts);
-  const target = platformTarget(platform, settings.customPlatformName, settings.customPlatformUrl);
-  const edit = (change: Partial<ContextSource>) => setSource(current => current ? { ...current, ...change } : current);
-
-  async function copy(openTarget: boolean) {
-    if (!source) return;
-    try {
-      await copyText(output);
-      if (openTarget && target) {
-        await chrome.tabs.create({ url: target.url });
-        say(`Copied ${formatTokens(outputTokens)} and opened ${target.name}. Paste with Ctrl+V (⌘V on Mac).`);
-      } else say(`Copied ${formatTokens(outputTokens)}. Paste it into your AI assistant.`);
-    } catch (error) { say(error instanceof Error ? error.message : 'Could not copy.'); }
-  }
-
-  const loadable = articles.filter(a => !a.deleted && a.text);
-  const picker = <label className="field" htmlFor="load-article"><span>Use a saved article</span>
-    <select id="load-article" value="" onChange={e => { const article = loadable.find(a => a.url === e.target.value); if (article) { load(sourceFromArticle(article)); setLoadError(''); history.replaceState(null, '', `?article=${encodeURIComponent(article.url)}`); } }}>
-      <option value="">Choose from your library…</option>
-      {loadable.map(a => <option key={a.url} value={a.url}>{a.title} — {domain(a.url)}</option>)}
-    </select></label>;
-
-  if (loading) return <p role="status" className="muted">Opening source…</p>;
-  if (!source) return <section className="empty-state" aria-labelledby="empty-title">
-    <h1 id="empty-title">Build AI-ready context</h1>
-    {loadError && <p className="error" role="alert">{loadError}</p>}
-    <p>Open a web page and choose <strong>Preview &amp; edit</strong> from the Local Reader toolbar button, or start from an article you saved.</p>
-    {loadable.length ? <div className="narrow">{picker}</div> : <p className="muted">Your library has no saved articles with text yet.</p>}
-    <p className="muted small">Multiple sources, tab collection and token budgets arrive in the next phase.</p>
-  </section>;
-
-  return <div className="builder">
-    <section className="panel source" aria-labelledby="source-title">
-      <div className="panel-head">
-        <h2 id="source-title"><span className="sid">S1</span> Source</h2>
-        <button type="button" className="link" disabled={origin === source} onClick={() => origin && setSource(origin)}>Reset edits</button>
-      </div>
-      <label className="field"><span>Title</span><input value={source.title} maxLength={500} onChange={e => edit({ title: e.target.value })} /></label>
-      <p className="meta"><a href={source.url} target="_blank" rel="noopener noreferrer">{domain(source.url)}</a> · captured {formatDate(source.captured)}</p>
-      <div className="grid2">
-        <label className="field"><span>Author</span><input value={source.author} maxLength={500} placeholder="Not stated" onChange={e => edit({ author: e.target.value })} /></label>
-        <label className="field"><span>Publication date</span><input value={source.published} maxLength={100} placeholder="Not stated" onChange={e => edit({ published: e.target.value })} /></label>
-      </div>
-      <label className="field grow"><span>Extracted content (Markdown). Edits change only this export, not your saved article.</span>
-        <textarea className="content" value={source.content} spellCheck={false} onChange={e => edit({ content: e.target.value })} />
-      </label>
-      <p className="stats">{formatNumber(contentWords)} words · {formatTokens(contentTokens)}</p>
-      {!source.content.trim() && <p className="warning" role="alert">No content is included. The export will contain metadata only.</p>}
-      <div className="checks">
-        <label><input type="checkbox" checked={includeHighlights && source.highlights.length > 0} disabled={!source.highlights.length} onChange={e => setIncludeHighlights(e.target.checked)} /> Include highlights ({source.highlights.length})</label>
-        <label><input type="checkbox" checked={includeNotes && Boolean(source.notes.trim())} disabled={!source.notes.trim()} onChange={e => setIncludeNotes(e.target.checked)} /> Include notes{source.notes.trim() ? '' : ' (none)'}</label>
-      </div>
-      {loadable.length > 0 && <details className="swap"><summary>Use a different source</summary>{picker}</details>}
-    </section>
-
-    <section className="panel config" aria-labelledby="config-title">
-      <h2 id="config-title">Instructions</h2>
-      <label className="field"><span>Research objective (optional)</span><input value={objective} maxLength={1000} placeholder="For example: evaluate market demand" onChange={e => setObjective(e.target.value)} /></label>
-      <TemplateSelect id="template" label="Prompt template" value={templateId} onChange={setTemplateId} prompts={prompts} favorites={settings.favoritePromptIds} />
-      {template && <p className="template-body">{template.body}</p>}
-      <label className="field"><span>Custom instructions (optional)</span><textarea rows={4} value={custom} maxLength={20000} onChange={e => setCustom(e.target.value)} /></label>
-
-      <div className="summary" aria-live="polite">
-        <div><span>Sources</span><strong>1</strong></div>
-        <div><span>Export size</span><strong>{formatTokens(outputTokens)}</strong></div>
-      </div>
-      <p className="muted small">{TOKEN_ESTIMATE_NOTE}</p>
-
-      <div className="actions">
-        <button type="button" className="primary" onClick={() => void copy(false)}>Copy context</button>
-        <button type="button" onClick={() => { downloadMarkdown(output, `${slug(source.title)}-${new Date().toLocaleDateString('en-CA')}.md`); say('Markdown download started.'); }}>Download Markdown</button>
-      </div>
-      <div className="open-row">
-        <label className="visually-hidden" htmlFor="builder-platform">AI assistant to open</label>
-        <select id="builder-platform" value={platform} onChange={e => { setPlatform(e.target.value as PlatformId); void updateSettings({ preferredPlatform: e.target.value as PlatformId }); }}>
-          {PLATFORMS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-          <option value="custom" disabled={!platformTarget('custom', settings.customPlatformName, settings.customPlatformUrl)}>{settings.customPlatformName || 'Custom'}{platformTarget('custom', settings.customPlatformName, settings.customPlatformUrl) ? '' : ' (set up in Settings)'}</option>
-        </select>
-        <button type="button" disabled={!target} onClick={() => void copy(true)}>Copy &amp; open</button>
-      </div>
-      <p className="muted small">Opening an assistant starts a new tab. You paste the context yourself; Local Reader never sends it.</p>
-    </section>
-
-    <section className="panel preview" aria-labelledby="preview-title">
-      <div className="panel-head"><h2 id="preview-title">Export preview</h2><span className="muted">{formatNumber(output.length)} characters · {formatTokens(outputTokens)}</span></div>
-      <pre tabIndex={0} aria-label="Exact text that will be copied">{output}</pre>
-    </section>
-  </div>;
-}
 
 function PromptEditor({ initial, onSave, onCancel }: { initial: { name: string; body: string }; onSave: (name: string, body: string) => Promise<void>; onCancel: () => void }) {
   const [name, setName] = useState(initial.name);
@@ -222,6 +76,8 @@ function Settings({ settings, prompts, setSettings, say }: { settings: AiSetting
   const [name, setName] = useState(settings.customPlatformName);
   const [url, setUrl] = useState(settings.customPlatformUrl);
   const [urlError, setUrlError] = useState('');
+  const [tabAccess, setTabAccess] = useState<boolean | null>(null);
+  useEffect(() => { void hasTabAccess().then(setTabAccess, () => setTabAccess(false)); }, []);
   const change = async (value: Partial<AiSettings>) => { setSettings(await updateSettings(value)); say('Settings saved on this device.'); };
   return <div className="settings">
     <div className="page-head"><div><h1>Settings</h1><p className="muted">Stored in this browser only and included in library backups.</p></div></div>
@@ -254,9 +110,18 @@ function Settings({ settings, prompts, setSettings, say }: { settings: AiSetting
         <label><input type="checkbox" checked={settings.includeNotes} onChange={e => void change({ includeNotes: e.target.checked })} /> Include saved notes</label>
       </div>
     </section>
+    <section className="panel">
+      <h2>Tab collection</h2>
+      <p className="small">{tabAccess ? 'Local Reader may list the titles and addresses of your open tabs when you open Collect tabs. It reads a page only when you collect it.' : 'Tab access is off. Collect tabs asks for it the first time you use it.'}</p>
+      {tabAccess && <div className="actions"><button type="button" onClick={async () => {
+        const removed = await removeTabAccess().catch(() => false);
+        setTabAccess(!removed);
+        say(removed ? 'Tab access removed.' : 'Tab access could not be removed. Remove it in chrome://extensions instead.');
+      }}>Remove tab access</button></div>}
+    </section>
     <section className="panel about">
       <h2>Privacy</h2>
-      <p>Pages are read only when you open the toolbar button or choose a saved article. Extraction, Markdown conversion and token estimates run on this device. Local Reader copies text to your clipboard when you click, and opens an AI site only when you ask. It never sends your pages, notes or browsing history to any service.</p>
+      <p>Pages are read only when you open the toolbar button, collect a tab or choose a saved article. Extraction, Markdown conversion and token estimates run on this device. Local Reader copies text to your clipboard when you click, and opens an AI site only when you ask. It never sends your pages, notes or browsing history to any service.</p>
       <p className="muted small">{TOKEN_ESTIMATE_NOTE}</p>
       <p className="muted small"><a href="privacy.html">Privacy &amp; data</a> · <a href="THIRD_PARTY_NOTICES.txt">Third-party notices</a> · Local Reader by Elumo Labs</p>
     </section>
