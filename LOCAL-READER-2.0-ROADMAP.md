@@ -1,0 +1,120 @@
+# Local Reader 2.0 roadmap
+
+Positioning: **Turn the web into AI-ready knowledge.** Local Reader stays a local-first
+Chrome extension: no account, no API key, no servers, no automatic transmission of
+content. AI assistants are reached only by the user pasting what Local Reader copied.
+
+Development branch: `dev/local-reader-2.0`. Baseline tag: `baseline-1.1.0`.
+Nothing on this branch is published or merged into `main` without owner approval.
+
+---
+
+## Phase 0 — Audit and baseline (complete)
+
+### Repository
+
+| Item | Finding |
+| --- | --- |
+| Location | `Documents/Codex/2026-11-10/1-privacy-first-local-first-read/work/local-reader` |
+| Remote | `github.com/limkxrby/local-reader` (`origin/main` holds only an empty initial commit) |
+| Git state before audit | All 1.1.0 code was staged or untracked and never committed. The folder is owned by a different Windows account, so Git needs `-c safe.directory=…` per command. |
+| Checkpoint | Commit `Baseline: Local Reader 1.1.0…` on `dev/local-reader-2.0`, tagged `baseline-1.1.0`. `main` untouched. |
+| Published parity | A fresh `npm run build` of the baseline is byte-identical to `outputs/local-reader-1.1.0.zip`. |
+
+### Architecture
+
+- Manifest V3. Service worker `background.ts` (capture + context menus), popup (`popup.ts`, plain DOM),
+  library/reader page (`library.tsx`, React 19), injected extractor (`extractor.ts`, IIFE).
+- Extraction: Mozilla Readability on a cloned DOM with forms/scripts removed, then DOMPurify allow-list
+  sanitisation (`sanitize.ts`). Links are rewritten to absolute http(s) only.
+- Storage: IndexedDB `local-reader` v1, single `articles` store keyed by URL, via `idb`. Every write is
+  validated by `validateArticle`; restores and imports run in one transaction and never overwrite
+  existing URLs.
+- Backups: JSON `{ format: 'local-reader', version: 1–3, articles }`.
+- Build: esbuild-wasm, TypeScript 7 (`tsc --noEmit`), Vitest + jsdom + fake-indexeddb, Playwright e2e that
+  loads the unpacked extension in Chromium.
+
+### Existing features
+
+Offline reader, highlights with quote anchoring, highlight notes, article notes, tags, favourite/read/
+archive/trash states, search (title, author, text, URL, tags, notes, highlights), Pocket CSV and Omnivore
+folder imports, batch offline download for bookmarks (optional host permission per site, cookies omitted),
+JSON backup/restore, Markdown export per article and per library view, and **Copy research brief** for a
+single saved article.
+
+Overlap with 2.0 proposals: *Copy research brief* is a single-article precursor of Copy for AI;
+*Export current view as Markdown* is a precursor of collection export. Neither covers unsaved pages,
+token estimates, prompt templates, AI platform shortcuts or multi-source citation IDs.
+
+### Permissions (baseline)
+
+`activeTab`, `scripting`, `contextMenus`; optional host permissions `http://*/*`, `https://*/*`
+(requested only for explicit batch downloads). No `storage`, `tabs`, `clipboardWrite` or host permissions.
+
+### Baseline test results (executed 2026-12-05)
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` | pass |
+| `vitest run` | 4 files, 15 tests, 15 passed |
+| `npm run build` | pass (output identical to published 1.1.0) |
+| `playwright test` (real extension in Chromium) | 1 test, 1 passed |
+
+### Concerns found
+
+- **Accessibility:** several 9–11 px labels in the library use low-contrast grey on cream
+  (for example `#848b7d` on `#f8f7f2`, about 3.3:1), below WCAG AA for small text.
+- **Performance:** the popup loads and validates the entire library (including full article HTML) to show
+  three recent items; library search rebuilds a lowercase blob of every article on each keystroke.
+  Acceptable for hundreds of articles, slow for thousands.
+- **Documentation:** `privacy.html` says "Applies to version 1.0.0".
+- **Repository hygiene:** no commit history for 1.0–1.1; release zips live outside the repo.
+- No critical blockers were found. The sanitiser, URL validation and transactional restores are sound.
+
+---
+
+## Phase 1 — AI Essentials (this phase)
+
+Acceptance criteria:
+
+1. From the toolbar popup on an ordinary web page, the user sees title, domain, words, estimated tokens
+   and reading time without saving the page.
+2. **Copy for AI** copies source-aware Markdown (title, URL, author, publication date, capture date,
+   counts, headings/lists/links/tables/code preserved) in one click.
+3. **Copy & open** copies, then opens the chosen AI platform in a new tab after the click. Nothing is
+   injected or submitted. ChatGPT, Claude, Gemini, Grok, Perplexity and a validated custom URL are
+   supported; the choice is remembered locally.
+4. **Preview & edit** opens the Context Builder, where content, metadata, objective, prompt template and
+   custom instructions can be changed and the exact export is previewed before copying or downloading.
+5. Token counts appear in the popup, reader, library list, Context Builder and export preview and are
+   always labelled as estimates.
+6. A prompt library ships 14 built-in templates; users can create, edit, duplicate, delete and favourite
+   prompts, stored locally.
+7. Exports use stable `[S1]` identifiers, keep instructions, source content, highlights and notes in
+   separate escaped blocks, and end with a source index.
+8. Restricted pages, extraction failures and empty pages show a clear message; nothing crashes.
+9. Existing data, backups (v1–v3) and all baseline tests keep working. No new permissions or dependencies.
+
+## Phase 2 — AI Context Builder (awaiting approval)
+
+Multi-tab collection with per-tab selection and status, duplicate detection, retries, per-source tokens,
+source reordering, content modes (full, excerpts, highlights and notes, metadata only, custom sections),
+token budgets with overage reporting (never silent truncation), optional previewable optimisation.
+The Phase 1 Context Builder is built around a source list so this extends it rather than replacing it.
+Popup gains **Collect tabs**.
+
+## Phase 3 — Research Workspaces (awaiting approval)
+
+Collections, saved context packages (live references vs snapshots), Research Library redesign in the new
+visual language (the library keeps its 1.x look during Phase 1), backup coverage for collections and
+packages, migration and recovery tests.
+
+## Phase 4 — Advanced tools (separate approval required)
+
+PDF extraction, documentation collector, JSON/XML/Obsidian exports, redaction, manual AI response
+library, optional Ollama and MCP companions (kept outside the core extension).
+
+## Branding (proposal, not applied)
+
+Store name *Local Reader: Web to AI Context*, tagline *Read. Collect. Connect to AI.* The manifest
+name and description stay unchanged until the owner approves a listing update.
