@@ -9,7 +9,10 @@ export function sanitizeContent(html: string, sourceUrl: string): string {
   template.innerHTML = clean;
   for (const link of template.content.querySelectorAll('a')) {
     try {
-      const url = new URL(link.getAttribute('href') || '', sourceUrl);
+      // An href removed by DOMPurify (for example javascript:) must not resolve to the page itself.
+      const href = link.getAttribute('href')?.trim();
+      if (!href) throw new Error();
+      const url = new URL(href, sourceUrl);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
       link.href = url.href;
       link.rel = 'noopener noreferrer';

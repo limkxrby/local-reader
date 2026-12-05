@@ -1,10 +1,10 @@
 # Local Reader privacy policy
 
-Applies to version 1.0.0.
+Applies to version 2.0.0 (in development).
 
 Local Reader stores article text, URLs, titles, dates, tags, reading state, notes, highlights and trash inside your browser profile using IndexedDB. No account is required. There is no analytics, advertising, telemetry, cloud database, or sync service.
 
-The toolbar reads a page only when you ask to save it. Pocket CSV files and extracted Omnivore folders are processed locally and never uploaded. Explicit batch downloads contact the websites you selected after requesting optional site access. Those sites see your network request and IP address. Downloads omit sign-in cookies and referrers. Following an original-page link visits that site using your normal browser settings.
+Local Reader reads a page only after you click its toolbar button or choose Save from the page menu. Opening the toolbar button reads the current page on this device to show its length and prepare Copy for AI; nothing is saved unless you choose Save. Copy for AI places text on your clipboard only when you click. Opening an AI assistant opens that website in a new tab; Local Reader does not send it any content, type into it or read it. Custom prompts and AI settings are stored with your library. Pocket CSV files and extracted Omnivore folders are processed locally and never uploaded. Explicit batch downloads contact the websites you selected after requesting optional site access. Those sites see your network request and IP address. Downloads omit sign-in cookies and referrers. Following an original-page link visits that site using your normal browser settings.
 
 Saved reader pages strip scripts and remote media. The database and JSON exports are not encrypted by Local Reader. Anyone with access to your browser profile or backups may be able to read them.
 

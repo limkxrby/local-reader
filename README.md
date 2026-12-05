@@ -43,6 +43,18 @@ Restricted browser pages, browser stores, PDFs, and some complex sites cannot be
 - Codespaces development configuration and GitHub Actions checks with a downloadable extension build.
 - Full JSON backups include notes, annotations, reading state and trash. Version 1 and 2 backups still restore; new exports use version 3.
 
+## AI Essentials (2.0, in development)
+
+Local Reader 2.0 prepares web pages as AI-ready context. Everything runs on this device; no account, API key or AI service is involved. See [LOCAL-READER-2.0-ROADMAP.md](LOCAL-READER-2.0-ROADMAP.md).
+
+- **Copy for AI** from the toolbar popup, without saving the page: clean Markdown with headings, lists, links, tables and code blocks, plus title, URL, author, publication date, capture date, word count and an estimated token count.
+- **Copy & open** copies the context, then opens ChatGPT, Claude, Gemini, Grok, Perplexity or a custom assistant (https only; http for localhost) in a new tab. You paste it yourself. Local Reader never injects text, submits prompts or reads the assistant's page. The choice is remembered locally.
+- **Context Builder** (`context.html`): preview and edit the extracted content and metadata, add a research objective, prompt template and custom instructions, include or exclude highlights and notes, and see the exact export before copying or downloading Markdown.
+- **Prompt library**: 14 built-in templates, plus custom prompts you can create, edit, duplicate, delete and favourite.
+- **Source-aware exports**: each source gets a stable `[S1]` identifier. Instructions, source content, highlights and notes sit in separate tagged blocks, and tag-like text inside sources is escaped. This reduces, but does not eliminate, prompt-injection risk.
+- Token counts are local estimates (about four characters per token, with CJK handled separately). Each model's tokenizer differs.
+- Backups now also include custom prompts and AI settings. The format stays version 3, so Local Reader 1.x can still restore the articles from them.
+
 ## Organize and annotate
 
 Open an article to edit its title and tags, favorite it, mark it read/unread, archive it, or move it to Trash. Use the library's Show, Tag and Sort controls to find items. Trash is recoverable and included in backups; this version does not permanently purge individual articles.
@@ -72,7 +84,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-On a fresh Linux environment use `npx playwright install --with-deps chromium`. The browser test verifies IndexedDB persistence, offline reload, search, backup restore, Pocket import, batch download failure/retry, and offline reading after downloading. Unit tests cover extraction, sanitization, backups, CSV parsing, bounded downloads, cancellation, metadata preservation, and local writes. The test build grants access to one fixture domain; native permission prompt acceptance/denial and toolbar/context-menu testing in Chrome and Edge remain manual release checks. The distributed manifest has no required host permissions.
+On a fresh Linux environment use `npx playwright install --with-deps chromium`. `tests/e2e/ai.spec.ts` covers the 2.0 AI features in the real extension: popup extraction, clipboard contents, assistant shortcuts, Context Builder editing and export, prompt management, settings validation, unreadable pages and a large page. It blocks DNS so no real site is contacted, and writes screenshots to `docs/screenshots/phase-1/`. The original browser test verifies IndexedDB persistence, offline reload, search, backup restore, Pocket import, batch download failure/retry, and offline reading after downloading. Unit tests cover extraction, sanitization, backups, CSV parsing, bounded downloads, cancellation, metadata preservation, and local writes. The test build grants access to one fixture domain; native permission prompt acceptance/denial and toolbar/context-menu testing in Chrome and Edge remain manual release checks. The distributed manifest has no required host permissions.
 
 ## Next milestones
 

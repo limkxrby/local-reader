@@ -52,8 +52,8 @@ test('reads offline, searches, restores a backup, and imports Pocket bookmarks',
     await popup.goto(`chrome-extension://${id}/popup.html`);
     await expect(popup.getByRole('heading', { name: 'Recently saved' })).toBeVisible();
     await expect(popup.getByRole('link', { name: 'A lasting library' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Open library' })).toBeVisible();
-    await expect(popup.getByRole('button', { name: 'Save this page' })).toBeDisabled();
+    await expect(popup.getByRole('button', { name: 'Library', exact: true })).toBeVisible();
+    await expect(popup.getByRole('button', { name: 'Save article' })).toBeDisabled();
     await popup.close();
     await reader.getByRole('searchbox').fill('marmalade');
     await expect(reader.getByRole('heading', { name: 'A lasting library', exact: true })).toBeVisible();

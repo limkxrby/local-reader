@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { importBookmarks, listArticles, restoreArticles } from './storage';
-import { makeBackup, parseBackup, type Article } from './model';
+import { getSettings, importBookmarks, listArticles, listPrompts, restoreBackup } from './storage';
+import { makeBackup, parseBackupContents, type Article } from './model';
+import { estimateTokens, formatTokens } from './tokens';
 import { parsePocketCsv, type PocketImport } from './pocket';
 import { sanitizeContent } from './sanitize';
 import { Downloads } from './Downloads';
@@ -63,7 +64,8 @@ function App() {
   async function exportLibrary() {
     setBusy(true);
     try {
-      const backup = makeBackup(await listArticles());
+      const [all, prompts, settings] = await Promise.all([listArticles(), listPrompts(), getSettings()]);
+      const backup = makeBackup(all, { prompts, settings });
       const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
@@ -80,15 +82,16 @@ function App() {
     setBusy(true);
     try {
       if (file.size > 50_000_000) throw new Error('Choose a backup smaller than 50 MB.');
-      const incoming = parseBackup(await file.text()).map(article => {
+      const contents = parseBackupContents(await file.text());
+      const incoming = contents.articles.map(article => {
         const clean = sanitizeContent(article.content, article.url);
         const template = document.createElement('template');
         template.innerHTML = clean;
         return { ...article, content: clean, text: template.content.textContent?.trim() || '' };
       });
-      const added = await restoreArticles(incoming);
+      const added = await restoreBackup({ ...contents, articles: incoming });
       await refresh();
-      setMessage(`Restored ${added} article${added === 1 ? '' : 's'}. Existing articles were kept.`);
+      setMessage(`Restored ${added.articles} article${added.articles === 1 ? '' : 's'}${added.prompts ? ` and ${added.prompts} prompt${added.prompts === 1 ? '' : 's'}` : ''}. Existing articles were kept.`);
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not restore this backup.'); }
     finally { setBusy(false); if (upload.current) upload.current.value = ''; }
   }
@@ -132,6 +135,9 @@ function App() {
       <aside className="sidebar">
         <p className="eyebrow">YOUR SPACE TO READ</p>
         <button className="navitem" onClick={() => { setView('all'); openArticle(''); }}>Your library <span>{articles.filter(a => !a.deleted).length}</span></button>
+        <a className="navlink" href="context.html">Context Builder</a>
+        <a className="navlink" href="context.html#prompts">Prompt library</a>
+        <a className="navlink" href="context.html#settings">AI settings</a>
         <div className="sidebar-bottom">
           <p>Good reads.<br />Yours to keep.</p>
           <small>No account. No tracking.<br />Saved text stays in this browser.</small>
@@ -171,7 +177,7 @@ function App() {
           <article className="reader">
             <p className="eyebrow">{new URL(active.url).hostname} · {active.text ? 'SAVED FOR OFFLINE READING' : 'IMPORTED BOOKMARK'}</p>
             <h1>{active.title}</h1>
-            <p className="byline">{active.byline || (active.source === 'pocket' ? 'Imported Pocket bookmark' : 'Saved article')}{active.text ? ` · ${Math.max(1, Math.ceil(active.text.split(/\s+/).length / 220))} min read` : ''}</p>
+            <p className="byline">{active.byline || (active.source === 'pocket' ? 'Imported Pocket bookmark' : 'Saved article')}{active.text ? ` · ${Math.max(1, Math.ceil(active.text.split(/\s+/).length / 220))} min read · ${formatTokens(estimateTokens(active.text))} (estimate)` : ''}</p>
             <Reader key={active.url} article={active} refresh={refresh} message={setMessage} />
             <footer><a href={active.url} target="_blank" rel="noopener noreferrer">Visit original page ↗</a><p>{active.source === 'saved' ? 'Text-only copy' : `Imported from ${active.source}`} · saved {new Date(active.savedAt).toLocaleDateString()}</p></footer>
           </article>
@@ -184,7 +190,7 @@ function App() {
           <div className="list-heading"><span>{query ? 'SEARCH RESULTS' : 'SAVED ARTICLES'}</span><span>{sort === 'title' ? 'TITLE' : sort === 'oldest' ? 'OLDEST FIRST' : 'NEWEST FIRST'}</span></div>
           {loading ? <p role="status">Opening your library…</p> : filtered.length ? <div className="article-list">{filtered.map((article, index) => <button className="article-card" key={article.url} onClick={() => openArticle(article.url)}>
             <span className="article-number">{String(index + 1).padStart(2, '0')}</span>
-            <div><p className="source">{new URL(article.url).hostname}</p><h2>{article.title}</h2><p className="excerpt">{article.text ? article.text.slice(0, 180) : 'Imported link — offline text has not been saved yet.'}</p><p className="metadata">{article.text ? `${Math.max(1, Math.ceil(article.text.split(/\s+/).length / 220))} min read` : 'Bookmark'} <span>·</span> {new Date(article.savedAt).toLocaleDateString()} <span>·</span> {article.text ? 'Offline text' : 'Pocket import'}{article.tags.length ? ` · ${article.tags.slice(0, 3).join(', ')}` : ''}</p></div><span className="arrow" aria-hidden="true">↗</span>
+            <div><p className="source">{new URL(article.url).hostname}</p><h2>{article.title}</h2><p className="excerpt">{article.text ? article.text.slice(0, 180) : 'Imported link — offline text has not been saved yet.'}</p><p className="metadata">{article.text ? `${Math.max(1, Math.ceil(article.text.split(/\s+/).length / 220))} min read · ${formatTokens(estimateTokens(article.text))}` : 'Bookmark'} <span>·</span> {new Date(article.savedAt).toLocaleDateString()} <span>·</span> {article.text ? 'Offline text' : 'Pocket import'}{article.tags.length ? ` · ${article.tags.slice(0, 3).join(', ')}` : ''}</p></div><span className="arrow" aria-hidden="true">↗</span>
           </button>)}</div> : <div className="empty"><span className="empty-symbol" aria-hidden="true">▤</span><h2>{query ? 'No matching reads' : 'Make room for a good read.'}</h2><p>{query ? 'Try another word from the title or article.' : 'Open an article, then click the Local Reader extension icon to save a clean copy here.'}</p>{!query && <small>Right-click the extension icon → Open your library to return.<br />This first version saves text. Images and video are not included.</small>}</div>}
         </>}
       </main>
