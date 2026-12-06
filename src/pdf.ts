@@ -47,7 +47,9 @@ export async function pdfToSource(data: ArrayBuffer, meta: { url: string; name: 
   if (data.byteLength > MAX_PDF_BYTES) throw new Error('This PDF is larger than 50 MB.');
   const bytes = new Uint8Array(data);
   if (new TextDecoder().decode(bytes.subarray(0, 1024)).indexOf('%PDF-') < 0) throw new Error('This file is not a PDF.');
-  const pdfjs = await import('pdfjs-dist');
+  // The legacy build includes polyfills: the modern build needs very recent Chrome versions
+  // (it calls Promise.try and Map.prototype.getOrInsertComputed without a fallback).
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', location.href).href;
   // No WebAssembly (the extension's security policy does not allow it) and no font loading.
   const task = pdfjs.getDocument({ data: bytes, useWasm: false, disableFontFace: true, enableXfa: false, disableAutoFetch: true, stopAtErrors: false });

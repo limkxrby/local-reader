@@ -14,7 +14,7 @@ Redaction in the Context Builder runs on this device. It changes only what you c
 
 AI responses you paste or import are stored on this device with your library and included in backups. Local Reader never reads AI assistant websites or conversations. Obsidian exports, JSON and XML files are downloaded to your computer; Local Reader does not contact Obsidian or any other service.
 
-The optional companions (an MCP server and an Ollama helper) are separate programs that are not part of the extension. They run only when you start them on your computer. The MCP server reads a backup file you choose and gives its contents to the MCP client you connect it to; if that client uses a cloud AI model, the articles you ask about are sent to that service under its terms. The Ollama helper connects only to Ollama on this computer.
+The optional, experimental companions (an MCP server and an Ollama helper) are separate programs that are not part of the extension. They run only when you start them on your computer. The MCP server reads only the JSON context files you export from the Context Builder and name in its configuration (never your whole library or a backup), and gives those sources to the MCP client you connect it to; if that client uses a cloud AI model, those sources are sent to that service under its terms. The Ollama helper connects only to Ollama on this computer.
 
 Saved reader pages strip scripts and remote media. The database and JSON exports are not encrypted by Local Reader. Anyone with access to your browser profile or backups may be able to read them.
 

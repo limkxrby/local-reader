@@ -1,3 +1,12 @@
+# Local Reader — release handoff
+
+## 2.0.0 (release candidate, not submitted)
+
+Listing, release notes, permission justifications, privacy-practices draft, manual checks and the
+real-world extraction results are in [docs/release/2.0.0/](docs/release/2.0.0/). The store package
+and images are built outside the repository (see that folder's README). The rest of this file is
+the 1.0.2 handoff, kept for reference.
+
 # Local Reader 1.0.2 — release handoff
 
 ## Listing copy

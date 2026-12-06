@@ -96,7 +96,14 @@ export async function alreadyGranted(patterns: string[]): Promise<Set<string>> {
   return granted;
 }
 
-export type Collected = { kind: 'article'; article: Article } | { kind: 'pdf'; source: ContextSource };
+async function isPdfDocument(tabId: number): Promise<boolean> {
+  try {
+    const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: () => document.contentType });
+    return result?.result === 'application/pdf';
+  } catch { return false; }
+}
+
+export type Collected ={ kind: 'article'; article: Article } | { kind: 'pdf'; source: ContextSource };
 
 export async function collectTab(tabId: number): Promise<Collected> {
   let tab: chrome.tabs.Tab;
@@ -105,7 +112,9 @@ export async function collectTab(tabId: number): Promise<Collected> {
   if (reason) throw new Error(reason);
   if (!await chrome.permissions.contains({ origins: [sitePattern(tab.url!)] })) throw new Error('Site access was not granted. Choose Retry to allow it.');
   // A PDF is downloaded again without cookies and read with pdf.js; web pages use the extractor.
-  if (isPdfUrl(tab.url!)) {
+  // Many sites serve PDFs from addresses without ".pdf" (arXiv, journals), so the tab's
+  // document type is checked too.
+  if (isPdfUrl(tab.url!) || await isPdfDocument(tab.id!)) {
     const url = normalizeUrl(tab.url!);
     const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'document.pdf');
     return { kind: 'pdf', source: await pdfToSource(await fetchPdf(url), { url, name }) };

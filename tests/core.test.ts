@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractArticle } from '../src/extract';
+import { cleanByline, extractArticle } from '../src/extract';
 import { sanitizeContent } from '../src/sanitize';
 import { makeBackup, normalizeUrl, parseBackup, validateArticle } from '../src/model';
 import { parsePocketCsv } from '../src/pocket';
@@ -20,6 +20,22 @@ describe('privacy and extraction', () => {
   it('prefers an article headline over a website-name page title', () => {
     const page = new DOMParser().parseFromString(`<html><head><title>Example.com</title><meta property="og:site_name" content="Example.com"></head><body><article><h1>Research methods that hold up</h1>${Array.from({ length: 5 }, () => `<p>${paragraph}</p>`).join('')}</article></body></html>`, 'text/html');
     expect(extractArticle(page, 'https://example.com/research').title).toBe('Research methods that hold up');
+  });
+  it('keeps code examples that a site renders inside web components (open shadow roots)', () => {
+    const page = new DOMParser().parseFromString(`<html><head><title>Using fetch</title></head><body><main><article><h1>Using fetch</h1>${Array.from({ length: 4 }, () => `<p>${paragraph}</p>`).join('')}<demo-code id="a"></demo-code><p>${paragraph}</p></article></main><demo-menu id="m"></demo-menu></body></html>`, 'text/html');
+    page.getElementById('a')!.attachShadow({ mode: 'open' }).innerHTML = '<div class="header">js</div><pre><code>const response = await fetch(url);\n<b>done</b>()</code></pre><button>Copy</button>';
+    page.getElementById('m')!.attachShadow({ mode: 'open' }).innerHTML = '<nav>Shadow menu item</nav>';
+    const result = extractArticle(page, 'https://example.com/fetch');
+    expect(result.content).toMatch(/<pre><code>const response = await fetch\(url\);\n(<b>)?done(<\/b>)?\(\)<\/code><\/pre>/);
+    expect(result.text).not.toMatch(/Shadow menu item|Copy/);
+    // The live page is not changed.
+    expect(page.getElementById('a')).not.toBeNull();
+  });
+  it('does not export page furniture as the author', () => {
+    expect(cleanByline('Authority control databases InternationalGNDNational')).toBe('');
+    expect(cleanByline("6 hours agoGary O'Donoghue,Fort Hood, Texas,Max MatzaandGrace Eliza Goodwin")).toBe("Gary O'Donoghue, Fort Hood, Texas, Max Matza and Grace Eliza Goodwin");
+    for (const name of ['By Dana Reed', 'Byron McDonald', 'Ferdinand DeShawn', '  Jane   Doe ']) expect(cleanByline(name)).toBe(name.replace(/\s+/g, ' ').trim());
+    expect(cleanByline(null)).toBe('');
   });
   it('strips resource loads, handlers, CSS and dangerous links', () => {
     const html = sanitizeContent('<p style="background:url(https://evil.test)">Hi</p><svg onload="alert(1)"></svg><iframe src="https://evil.test"></iframe><img src="x" onerror="alert(1)"><a href="javascript:alert(1)" ping="https://evil.test">bad</a><a href="/next">safe</a>', article.url);

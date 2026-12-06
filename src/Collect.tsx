@@ -12,8 +12,13 @@ export function Modal({ title, onClose, busy = false, children, footer, wide = f
   const titleId = useId();
   useEffect(() => {
     const dialog = ref.current!;
+    // Keyboard and screen-reader users return to the control that opened the dialog.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!dialog.open) dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      if (opener?.isConnected) setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) opener.focus(); });
+    };
   }, []);
   return <dialog ref={ref} className={`modal${wide ? ' wide' : ''}`} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="modal-head"><h2 id={titleId}>{title}</h2><button type="button" className="icon" aria-label="Close" disabled={busy} onClick={onClose}>✕</button></div>

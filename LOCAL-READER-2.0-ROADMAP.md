@@ -180,8 +180,8 @@ Acceptance criteria:
    No automated reading of assistant websites.
 8. **Database version 4** adds only the `responses` store; collections being deleted unlink their responses.
    Backups stay version 3 with an optional `aiResponses` key; older backups restore unchanged.
-9. **Companions** outside the extension package: a read-only stdio MCP server over an exported backup (no network,
-   no file access beyond that file, no commands) and an Ollama CLI restricted to loopback addresses.
+9. **Companions** outside the extension package: a read-only stdio MCP server over JSON context files the user exports for it (Phase 5: full backups refused; no network,
+   no file access beyond those files, no commands) and an Ollama CLI restricted to loopback addresses.
 10. No new required or optional permissions. The only new dependency is pdfjs-dist (Apache-2.0). DOMPurify is
     upgraded to 3.5.1, which resolves the npm audit advisory (the affected `SAFE_FOR_TEMPLATES` option was
     never used).
