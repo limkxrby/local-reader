@@ -98,8 +98,8 @@ tested: screen readers, high-contrast mode, branded Chrome (manual checks).
 
 ## Package
 
-`local-reader-2.0.0.zip` — 28 entries (26 files), 770,240 bytes; SHA-256
-`a8a3f29b9413b3d2b6fde445b8f5b70ae75c404d09b22ff7c4a73935731f82c8`. Manifest V3, version 2.0.0,
+`local-reader-2.0.0.zip` — 28 entries (26 files), 770,228 bytes; SHA-256
+`1b9cbc7d39afbb3b2301c9ca2207e891cf24a8a049c35ce95d34a402e1e18f0a`. Manifest V3, version 2.0.0,
 `minimum_chrome_version` 120. Contains `extractor.js`, `pdf.worker.min.mjs` (legacy) and
 `THIRD_PARTY_NOTICES.txt` (React, Scheduler, Readability, DOMPurify, idb, pdf.js). No source maps,
 tests, fixtures, companions, `node_modules` or secrets. A rebuild produces different file dates,
@@ -114,3 +114,11 @@ so the checksum identifies this specific ZIP only.
 - Store package: **READY for owner review**; submission is gated on `MANUAL-CHECKS.md`, in
   particular branded Chrome, native permission prompts and the privacy policy URL showing the 2.0
   policy after merge.
+
+## Final release correction (after Phase 5)
+
+The privacy page in the package and `PRIVACY.md` said "Applies to version 2.0.0 (in
+development)"; changed to "Applies to version 2.0.0." This changed the package, so it was rebuilt
+(new SHA-256 above; the Phase 5 candidate `a8a3f29b…` is superseded) and re-tested from the
+extracted ZIP: unit tests 104/104, browsers smoke test in Chromium and Edge, the 1.1.0 upgrade
+test and the accessibility suite all passed.
