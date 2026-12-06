@@ -9,11 +9,38 @@
   </head>
   <body>
     <main>
-      <header><img src="icons/icon-32.png" alt="" /><div><strong>Local Reader</strong><small>Your offline reading shelf</small></div></header>
-      <p id="status" role="status">Checking this page…</p>
-      <button id="save" type="button" disabled>Save this page</button>
-      <button id="library" class="secondary" type="button">Open library</button>
-      <section aria-labelledby="recent-title"><h2 id="recent-title">Recently saved</h2><div id="recent"></div></section>
+      <header>
+        <img src="icons/icon-32.png" alt="" width="28" height="28" />
+        <strong>Local Reader</strong>
+        <span class="local" title="Pages are read and processed on this device. Nothing is uploaded."><span aria-hidden="true"></span>Local</span>
+      </header>
+
+      <section class="page" aria-labelledby="page-title" aria-busy="true">
+        <h1 id="page-title">This page</h1>
+        <p id="page-domain" class="domain"></p>
+        <p id="status" role="status">Reading this page…</p>
+      </section>
+
+      <button id="copy" class="primary" type="button" disabled>Copy for AI</button>
+      <div class="row">
+        <label class="visually-hidden" for="platform">AI assistant to open</label>
+        <select id="platform" disabled></select>
+        <button id="copy-open" type="button" disabled>Copy &amp; open</button>
+      </div>
+      <div class="row two">
+        <button id="preview" type="button" disabled>Preview &amp; edit</button>
+        <button id="save" type="button" disabled>Save article</button>
+      </div>
+      <button id="collect" type="button" class="collect">Collect tabs…</button>
+
+      <nav aria-label="Local Reader pages">
+        <button id="library" type="button">Library</button>
+        <button id="builder" type="button">Context Builder</button>
+        <button id="prompts" type="button">Prompts</button>
+      </nav>
+
+      <section class="recent" aria-labelledby="recent-title"><h2 id="recent-title">Recently saved</h2><div id="recent"></div></section>
+      <p class="footnote">Token counts are estimates. Content is copied to your clipboard only when you click; Local Reader never sends it to an AI service.</p>
     </main>
   </body>
 </html>

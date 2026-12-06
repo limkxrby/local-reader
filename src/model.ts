@@ -1,3 +1,5 @@
+import { validatePrompt, validateSettings, type AiSettings, type PromptTemplate } from './prompts';
+
 export interface Annotation {
   id: string; quote: string; prefix: string; suffix: string; note: string; createdAt: number;
 }
@@ -6,6 +8,7 @@ export interface Article {
   url: string;
   title: string;
   byline: string;
+  published: string;
   content: string;
   text: string;
   savedAt: number;
@@ -18,7 +21,8 @@ export interface Article {
   deleted: boolean;
 }
 
-export type ArticleInput = Omit<Article, 'tags' | 'state' | 'favorite' | 'source' | 'notes' | 'annotations' | 'deleted'> & Partial<Pick<Article, 'tags' | 'state' | 'favorite' | 'source' | 'notes' | 'annotations' | 'deleted'>>;
+type Optional = 'published' | 'tags' | 'state' | 'favorite' | 'source' | 'notes' | 'annotations' | 'deleted';
+export type ArticleInput = Omit<Article, Optional> & Partial<Pick<Article, Optional>>;
 
 export function normalizeUrl(value: string): string {
   const url = new URL(value);
@@ -52,6 +56,9 @@ export function validateArticle(value: unknown): Article {
   const notes = a.notes ?? '';
   const annotations = a.annotations ?? [];
   const deleted = a.deleted ?? false;
+  // Added in 2.0. Older articles and backups have no publication date.
+  const published = a.published ?? '';
+  if (typeof published !== 'string' || published.length > 200) throw new Error('Invalid publication date.');
   if (typeof notes !== 'string' || notes.length > 100_000 || typeof deleted !== 'boolean' || !Array.isArray(annotations) || annotations.length > 1000) throw new Error('Invalid notes or annotations.');
   const ids = new Set<string>();
   for (const h of annotations) {
@@ -59,20 +66,35 @@ export function validateArticle(value: unknown): Article {
     ids.add(h.id);
   }
   if (source === 'saved' && (!(a.content as string) || !(a.text as string))) throw new Error('Article content or save date is missing.');
-  return { url: normalizeUrl(a.url as string), title: a.title as string, byline: a.byline as string,
+  return { url: normalizeUrl(a.url as string), title: a.title as string, byline: a.byline as string, published,
     content: a.content as string, text: a.text as string, savedAt: a.savedAt,
     tags: [...new Set(tags.map(tag => tag.trim()))], state: state as Article['state'], favorite, source,
     notes, annotations: annotations.map(h => ({ id: h.id, quote: h.quote, prefix: h.prefix, suffix: h.suffix, note: h.note, createdAt: h.createdAt })), deleted };
 }
 
-export function parseBackup(source: string): Article[] {
-  const data = JSON.parse(source);
+export interface BackupContents { articles: Article[]; prompts: PromptTemplate[]; settings: AiSettings | null }
+
+// 2.0 keeps backup version 3 and adds optional top-level "prompts" and "aiSettings".
+// Local Reader 1.x ignores unknown keys, so it can still restore the articles.
+export function parseBackupContents(source: string | unknown): BackupContents {
+  const data = typeof source === 'string' ? JSON.parse(source) : source as Record<string, any>;
   if (data?.format !== 'local-reader' || ![1, 2, 3].includes(data?.version) || !Array.isArray(data.articles) || data.articles.length > 10_000) {
     throw new Error('Choose a Local Reader JSON backup (version 1–3; up to 10,000 articles).');
   }
-  return data.articles.map(validateArticle);
+  if (data.prompts !== undefined && (!Array.isArray(data.prompts) || data.prompts.length > 500)) throw new Error('This backup has an invalid prompt list.');
+  const prompts: PromptTemplate[] = (data.prompts ?? []).map(validatePrompt);
+  if (new Set(prompts.map(p => p.id)).size !== prompts.length) throw new Error('This backup repeats a prompt id.');
+  return { articles: data.articles.map(validateArticle), prompts, settings: data.aiSettings === undefined ? null : validateSettings(data.aiSettings) };
 }
 
-export function makeBackup(articles: ArticleInput[]): string {
-  return JSON.stringify({ format: 'local-reader', version: 3, exportedAt: new Date().toISOString(), articles }, null, 2);
+export function parseBackup(source: string): Article[] {
+  return parseBackupContents(source).articles;
+}
+
+// Collections and packages (2.0) are validated in backup.ts so this module stays small for the page extractor.
+export function makeBackup(articles: ArticleInput[], extras: { prompts?: PromptTemplate[]; settings?: AiSettings; collections?: unknown[]; packages?: unknown[]; responses?: unknown[] } = {}): string {
+  return JSON.stringify({ format: 'local-reader', version: 3, exportedAt: new Date().toISOString(), articles,
+    ...(extras.prompts ? { prompts: extras.prompts } : {}), ...(extras.settings ? { aiSettings: extras.settings } : {}),
+    ...(extras.collections ? { collections: extras.collections } : {}), ...(extras.packages ? { contextPackages: extras.packages } : {}),
+    ...(extras.responses ? { aiResponses: extras.responses } : {}) }, null, 2);
 }

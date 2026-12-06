@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { Article } from './model';
 import { permissionOrigins, runDownloadBatch, type DownloadResult } from './download';
 import { saveDownloadedContent } from './storage';
-import './downloads.css';
 
 export function Downloads({ articles, refresh }: { articles: Article[]; refresh: () => Promise<void> }) {
   const pending = articles.filter(a => !a.text);

@@ -21,7 +21,7 @@ for(const size of [16,32,48,128]) {
   await writeFile(`public/icons/icon-${size}.png`,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]));
 }
 let notices='Third-party software distributed with Local Reader\n\n';
-for(const name of ['react','react-dom','scheduler','@mozilla/readability','dompurify','idb']) {
+for(const name of ['react','react-dom','scheduler','@mozilla/readability','dompurify','idb','pdfjs-dist']) {
   const pkg=JSON.parse(await readFile(`node_modules/${name}/package.json`,'utf8'));
   notices+=`\n=== ${name} ${pkg.version} (${pkg.license}) ===\n`;
   let found=false;
