@@ -92,8 +92,9 @@ export function parseBackup(source: string): Article[] {
 }
 
 // Collections and packages (2.0) are validated in backup.ts so this module stays small for the page extractor.
-export function makeBackup(articles: ArticleInput[], extras: { prompts?: PromptTemplate[]; settings?: AiSettings; collections?: unknown[]; packages?: unknown[] } = {}): string {
+export function makeBackup(articles: ArticleInput[], extras: { prompts?: PromptTemplate[]; settings?: AiSettings; collections?: unknown[]; packages?: unknown[]; responses?: unknown[] } = {}): string {
   return JSON.stringify({ format: 'local-reader', version: 3, exportedAt: new Date().toISOString(), articles,
     ...(extras.prompts ? { prompts: extras.prompts } : {}), ...(extras.settings ? { aiSettings: extras.settings } : {}),
-    ...(extras.collections ? { collections: extras.collections } : {}), ...(extras.packages ? { contextPackages: extras.packages } : {}) }, null, 2);
+    ...(extras.collections ? { collections: extras.collections } : {}), ...(extras.packages ? { contextPackages: extras.packages } : {}),
+    ...(extras.responses ? { aiResponses: extras.responses } : {}) }, null, 2);
 }

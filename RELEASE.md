@@ -34,3 +34,15 @@ Before public store publication, the owner should test native permission accepta
 ## Supported scope
 
 Text-first offline reading; no offline images, video, PDFs, encrypted sync, or mobile extension. Downloads reject redirects and omit cookies; use toolbar capture for signed-in or JavaScript-rendered pages. Omnivore ZIP archives must first be extracted; Markdown highlight files are retained as searchable article notes rather than inferred inline anchors. Recoverable trash is included in backups. No project source license is selected yet.
+
+## 2.0 (unreleased) — additional checks
+
+This handoff describes 1.0.2. Local Reader 2.0 is not released; before any 2.0 listing update the owner must also:
+
+- Add the optional `tabs` permission explanation (Collect tabs lists open tabs while its panel is open) and update the single purpose and description for the AI context features.
+- Accept and deny Chrome's prompts for `tabs`, Collect tabs site access, Collect documentation site access and PDF tabs, and confirm temporary access is removed afterwards.
+- Try real PDFs (multi-column, scanned, protected) and real documentation sites.
+- Check the optional companions with a real Ollama model and a real MCP client; they are not part of the extension ZIP.
+- Repeat the checks in Microsoft Edge and with a screen reader.
+
+The extension ZIP now also contains `pdf.worker.min.mjs` and a lazy-loaded pdf.js chunk (Apache-2.0, listed in `THIRD_PARTY_NOTICES.txt`).

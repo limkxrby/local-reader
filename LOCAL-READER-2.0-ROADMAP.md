@@ -121,7 +121,7 @@ Acceptance criteria:
 
 Deferred to Phase 3: **Save context package** (it needs the live-reference vs snapshot design of Phase 3).
 
-## Phase 3 — Research Workspaces (implemented, awaiting owner review)
+## Phase 3 — Research Workspaces (complete, commit `13803e6`)
 
 Acceptance criteria:
 
@@ -149,10 +149,46 @@ Acceptance criteria:
 9. The Research Library uses the 2.0 visual language (shared theme with the Context Builder), with dark mode,
    a narrow-window layout and accessible contrast. No new dependencies or permissions.
 
-## Phase 4 — Advanced tools (separate approval required)
+## Phase 4 — Advanced tools (implemented, awaiting owner review)
 
-PDF extraction, documentation collector, JSON/XML/Obsidian exports, redaction, manual AI response
-library, optional Ollama and MCP companions (kept outside the core extension).
+Acceptance criteria:
+
+1. **PDF extraction** from files on this computer (up to 10 at a time) and from PDF tabs in Collect tabs, on the
+   device with pdf.js (lazy-loaded, no WebAssembly, no font loading, no XFA). Title, author and date come from
+   the PDF; text is split into `## Page N` sections. Limits: 50 MB, 2,000 pages. Password-protected, damaged,
+   non-PDF and text-less files show a clear message. No OCR. PDF tabs are downloaded without cookies or referrer,
+   http(s) only, without following redirects. Local files are stored only as snapshots under their file name.
+2. **Documentation collector**: lists pages linked from a start page under an address prefix (same website only,
+   http(s) only, no credentials in addresses, file downloads skipped, tracking parameters ignored). Site access
+   for that one website is requested on Find pages and removed when the panel closes unless it was already
+   granted. Up to 25 pages per run, two at a time, with Stop and Retry. Requests omit cookies and referrer and
+   never follow redirects, so no other address is contacted.
+3. **Near-duplicate detection** (MinHash over five-word shingles): similar (≥ 50 %) and mostly contained (≥ 80 %)
+   sources are flagged in the source list and summary. Nothing is excluded or removed automatically.
+4. **Exports**: Markdown, JSON (`local-reader-context` v1) and XML (`<research_context>`), with the same source
+   ids. The preview is exactly what is copied or downloaded. The chosen format is saved in context packages.
+5. **Obsidian** (optional): one note per article with YAML properties, highlight callouts and notes; ZIP files
+   for the library view and for collections, with an index note. ZIP files use UTF-8 names (with the Info-ZIP
+   Unicode path field) and extract with standard tools.
+6. **Redaction** (off by default): email, phone, payment card (Luhn), secrets, IP addresses, US SSN and custom
+   words, replaced with numbered placeholders before copying or downloading in every format. Saved articles are
+   unchanged; custom words are not stored in packages or backups. The interface states that pattern-based
+   redaction cannot guarantee removal of all sensitive information.
+7. **AI response library**: paste or import Markdown/text answers, link a collection and a context package, search,
+   filter, edit, export and delete. The linked package's sources are recorded with the response, so citations are
+   never remapped when the package later changes; changed or deleted packages and unknown citation ids are shown.
+   No automated reading of assistant websites.
+8. **Database version 4** adds only the `responses` store; collections being deleted unlink their responses.
+   Backups stay version 3 with an optional `aiResponses` key; older backups restore unchanged.
+9. **Companions** outside the extension package: a read-only stdio MCP server over an exported backup (no network,
+   no file access beyond that file, no commands) and an Ollama CLI restricted to loopback addresses.
+10. No new required or optional permissions. The only new dependency is pdfjs-dist (Apache-2.0). DOMPurify is
+    upgraded to 3.5.1, which resolves the npm audit advisory (the affected `SAFE_FOR_TEMPLATES` option was
+    never used).
+
+Manual checks still needed before release: Chrome's site-access prompts for the documentation collector and PDF
+tabs (automated tests grant access in the test build), real documentation sites and real PDFs, a real Ollama model,
+a real MCP client such as Claude Desktop, Microsoft Edge, and a screen reader pass.
 
 ## Branding (proposal, not applied)
 

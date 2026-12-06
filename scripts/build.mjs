@@ -8,6 +8,8 @@ if (outdir !== resolve(process.cwd(), 'dist')) throw new Error('Unexpected outpu
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });
 await cp('public', outdir, { recursive: true });
+// pdf.js reads PDFs in a worker; it is loaded only when a PDF is added.
+await cp('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', resolve(outdir, 'pdf.worker.min.mjs'));
 const shared = { absWorkingDir: process.cwd(), tsconfig: resolve('tsconfig.json'), bundle: true, target: 'chrome120', sourcemap: false, minify: true, outdir,
   define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'info' };
 const configs = [

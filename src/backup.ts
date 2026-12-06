@@ -1,10 +1,11 @@
 import { MAX_COLLECTIONS, MAX_PACKAGES, validateCollection, validatePackage, type Collection, type ContextPackage } from './collections';
 import { parseBackupContents, type BackupContents } from './model';
+import { MAX_RESPONSES, validateResponse, type AiResponse } from './responses';
 
 // Full 2.0 backup: articles, prompts and AI settings (model.ts) plus research
-// collections and saved context packages. The format stays version 3 with optional
+// collections, saved context packages and AI responses. The format stays version 3 with optional
 // keys, so Local Reader 1.x can still restore the articles from a 2.0 backup.
-export interface FullBackup extends BackupContents { collections: Collection[]; packages: ContextPackage[] }
+export interface FullBackup extends BackupContents { collections: Collection[]; packages: ContextPackage[]; responses: AiResponse[] }
 
 function list<T>(value: unknown, max: number, label: string, validate: (value: unknown) => T, id: (item: T) => string): T[] {
   if (value === undefined) return [];
@@ -24,5 +25,6 @@ export function parseFullBackup(text: string): FullBackup {
     ...base,
     collections: list(data.collections, MAX_COLLECTIONS, 'collection', validateCollection, c => c.id),
     packages: list(data.contextPackages, MAX_PACKAGES, 'context package', validatePackage, p => p.id),
+    responses: list(data.aiResponses, MAX_RESPONSES, 'AI response', validateResponse, r => r.id),
   };
 }

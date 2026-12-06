@@ -24,7 +24,7 @@ describe('upgrade from Local Reader 1.x storage', () => {
     expect(old).toMatchObject({ title: 'Old article', notes: 'Old note', tags: ['kept'], favorite: true, state: 'read', published: '' });
     expect(old.annotations).toHaveLength(1);
     const version = await new Promise<number>(resolve => { const r = indexedDB.open('local-reader'); r.onsuccess = () => { resolve(r.result.version); r.result.close(); }; });
-    expect(version).toBe(3);
+    expect(version).toBe(4);
   });
 
   it('stores settings, prompts and drafts locally', async () => {
@@ -52,7 +52,7 @@ describe('upgrade from Local Reader 1.x storage', () => {
     expect(await listPrompts()).toHaveLength(0);
     const result = await restoreBackup({ articles: [validateArticle(article), validateArticle({ ...article, url: 'https://example.com/old', title: 'Older copy' })],
       prompts: [{ id: 'ok', name: 'OK', body: 'B', createdAt: 1, updatedAt: 1 }], settings: { ...DEFAULT_SETTINGS, preferredPlatform: 'grok' } });
-    expect(result).toEqual({ articles: 1, prompts: 1, collections: 0, packages: 0 });
+    expect(result).toEqual({ articles: 1, prompts: 1, collections: 0, packages: 0, responses: 0 });
     expect((await listArticles()).find(a => a.url === 'https://example.com/old')?.title).toBe('Old article');
     // Existing settings win over the backup's settings.
     expect((await getSettings()).preferredPlatform).toBe('gemini');

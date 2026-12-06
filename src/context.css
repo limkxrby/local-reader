@@ -107,3 +107,14 @@ textarea.content{min-height:420px;font:12.5px/1.55 ui-monospace,SFMono-Regular,C
 .add-row button{padding:7px 8px;font-size:13px;white-space:nowrap}
 .summary-panel .actions .primary{flex:1 1 100%}
 .summary-panel .actions button:not(.primary){flex:1;white-space:nowrap}
+.add-row{flex-wrap:wrap}
+.add-row button{flex:1 1 30%}
+.empty-actions{flex-wrap:wrap}
+.docs-form{display:flex;gap:8px;align-items:flex-end}
+.docs-form button{white-space:nowrap}
+.collect-bar .field.grow{flex:1 1 260px;margin:0}
+.format-field{margin:12px 0 0}
+.redaction textarea{font-family:var(--mono, ui-monospace, monospace);font-size:13px}
+
+.notice-list { margin: 6px 0 0; padding-left: 18px; }
+.notice-list li + li { margin-top: 4px; }

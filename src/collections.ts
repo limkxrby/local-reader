@@ -1,5 +1,7 @@
 import { sourceFromArticle, type ContextSource } from './context';
+import { isExportFormat, type ExportFormat } from './formats';
 import type { Article } from './model';
+import { DEFAULT_REDACT, validateRedact } from './redact';
 import { CONTENT_MODES, DEFAULT_OPTIMIZE, MAX_BUDGET, MAX_SOURCES, blocksOf, fingerprint, hash, splitSections, type ContentMode, type OptimizeOptions, type Workspace, type WorkspaceSource } from './workspace';
 
 // Research collections and saved context packages. Both are stored locally and
@@ -72,6 +74,7 @@ export interface PackageSettings {
   includeNotes: boolean;
   budget: number;
   optimize: OptimizeOptions;
+  format: ExportFormat;
 }
 
 export interface ContextPackage {
@@ -90,10 +93,13 @@ const str = (value: unknown, max: number, field: string) => {
   return value;
 };
 
+// PDFs added from this computer are kept as snapshots under a file: name.
+const localFile = (value: unknown) => typeof value === 'string' && value.length <= 2000 && value.startsWith('file:///');
+
 function validateSnapshot(value: unknown): ContextSource {
   if (!value || typeof value !== 'object') throw new Error('Invalid package snapshot.');
   const s = value as Record<string, unknown>;
-  if (!httpUrl(s.url)) throw new Error('Invalid package snapshot address.');
+  if (!httpUrl(s.url) && !localFile(s.url)) throw new Error('Invalid package snapshot address.');
   if (!Array.isArray(s.highlights) || s.highlights.length > 5000) throw new Error('Invalid package highlights.');
   return {
     title: str(s.title, 10_000, 'title'), url: s.url as string, author: str(s.author ?? '', 10_000, 'author'), published: str(s.published ?? '', 200, 'date'),
@@ -118,6 +124,7 @@ function validateSettingsBlock(value: unknown): PackageSettings {
     customInstructions: str(s.customInstructions ?? '', 20_000, 'instructions'),
     includeHighlights: flag(s.includeHighlights, true), includeNotes: flag(s.includeNotes, true), budget,
     optimize: { enabled: flag(o.enabled, false), duplicates: flag(o.duplicates, DEFAULT_OPTIMIZE.duplicates), whitespace: flag(o.whitespace, DEFAULT_OPTIMIZE.whitespace), boilerplate: flag(o.boilerplate, DEFAULT_OPTIMIZE.boilerplate) },
+    format: isExportFormat(s.format) ? s.format : 'markdown',
   };
 }
 
@@ -133,7 +140,7 @@ export function validatePackage(value: unknown): ContextPackage {
     if (!value || typeof value !== 'object') throw new Error('Invalid package source.');
     const s = value as Record<string, unknown>;
     if (s.kind !== 'reference' && s.kind !== 'snapshot') throw new Error('Invalid package source type.');
-    if (!httpUrl(s.url)) throw new Error('Invalid package source address.');
+    if (!httpUrl(s.url) && !(s.kind === 'snapshot' && localFile(s.url))) throw new Error('Invalid package source address.');
     if (!CONTENT_MODES.some(m => m.id === s.mode)) throw new Error('Invalid package content mode.');
     const selected = s.selected ?? [];
     if (!Array.isArray(selected) || selected.length > 100_000 || !selected.every(n => Number.isInteger(n) && n >= 0)) throw new Error('Invalid package selection.');
@@ -195,7 +202,7 @@ export function packageFromWorkspace(ws: Workspace, options: { id?: string; name
   const pkg = validatePackage({
     id: options.id ?? crypto.randomUUID(), name: options.name, collectionId: options.collectionId, storage: options.storage,
     createdAt: options.createdAt ?? now, updatedAt: now, sources,
-    settings: { objective: ws.objective, promptId: ws.promptId, customInstructions: ws.customInstructions, includeHighlights: ws.includeHighlights, includeNotes: ws.includeNotes, budget: ws.budget, optimize: ws.optimize },
+    settings: { objective: ws.objective, promptId: ws.promptId, customInstructions: ws.customInstructions, includeHighlights: ws.includeHighlights, includeNotes: ws.includeNotes, budget: ws.budget, optimize: ws.optimize, format: ws.format },
   });
   return { pkg, references, snapshots };
 }
@@ -221,5 +228,6 @@ export function resolvePackage(pkg: ContextPackage, library: Article[]): Resolve
 }
 
 export function workspaceFromPackage(pkg: ContextPackage, resolved: ResolvedSource[]): Workspace {
-  return { ...pkg.settings, sources: resolved.flatMap(r => r.item ? [r.item] : []) };
+  // Redaction settings are not stored in packages (custom terms can be sensitive); the caller keeps its own.
+  return { ...pkg.settings, redact: validateRedact(DEFAULT_REDACT), sources: resolved.flatMap(r => r.item ? [r.item] : []) };
 }

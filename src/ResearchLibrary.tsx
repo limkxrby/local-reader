@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Modal } from './Collect';
 import { SUGGESTED_COLLECTIONS, newCollection, resolvePackage, type Collection, type ContextPackage } from './collections';
 import type { Article } from './model';
+import type { AiResponse } from './responses';
 import { storageLabel } from './Packages';
 import { articleMarkdown, downloadMarkdown } from './research';
 import { createCollection, deleteCollection, deletePackage, saveHandoff, updateCollection } from './storage';
@@ -36,9 +37,10 @@ export function NewCollection({ collections, onCreated, onCancel }: { collection
 type Filter = 'all' | 'unread' | 'read' | 'favorite' | 'annotated';
 type Sort = 'order' | 'newest' | 'title' | 'largest';
 
-export function CollectionView({ collection, collections, articles, packages, tokens, refresh, message, openArticle, onDeleted }: {
-  collection: Collection; collections: Collection[]; articles: Article[]; packages: ContextPackage[]; tokens: Map<string, number>;
-  refresh: () => Promise<void>; message: (text: string) => void; openArticle: (url: string) => void; onDeleted: () => void;
+export function CollectionView({ collection, collections, articles, packages, responses, tokens, refresh, message, openArticle, openResponse, exportObsidian, onDeleted }: {
+  collection: Collection; collections: Collection[]; articles: Article[]; packages: ContextPackage[]; responses: AiResponse[]; tokens: Map<string, number>;
+  refresh: () => Promise<void>; message: (text: string) => void; openArticle: (url: string) => void; openResponse: (id: string) => void;
+  exportObsidian: (name: string, list: Article[], description?: string) => void; onDeleted: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(collection.name);
@@ -53,6 +55,7 @@ export function CollectionView({ collection, collections, articles, packages, to
   const available = members.filter(m => m.article && !m.article.deleted && m.article.text);
   const total = available.reduce((n, m) => n + (tokens.get(m.url) ?? 0), 0);
   const own = packages.filter(p => p.collectionId === collection.id);
+  const answers = responses.filter(r => r.collectionId === collection.id);
   const targets = collections.filter(c => c.id !== collection.id && !c.archived);
 
   const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -115,8 +118,9 @@ export function CollectionView({ collection, collections, articles, packages, to
         <button type="button" onClick={() => setEditing(true)}>Rename</button>
         <button type="button" onClick={() => void change(c => ({ ...c, archived: !c.archived }), collection.archived ? 'Collection restored from the archive.' : 'Collection archived. Its articles are unchanged.')}>{collection.archived ? 'Unarchive' : 'Archive'}</button>
         <button type="button" disabled={!available.length} onClick={exportMarkdown}>Export Markdown</button>
+        <button type="button" disabled={!available.length} onClick={() => exportObsidian(collection.name, available.map(m => m.article!), collection.description)}>Export for Obsidian</button>
         <button type="button" className="danger" onClick={async () => {
-          if (!confirm(`Delete the collection “${collection.name}”? The articles stay in your library and saved packages are kept.`)) return;
+          if (!confirm(`Delete the collection “${collection.name}”? The articles stay in your library; saved packages and AI responses are kept.`)) return;
           try { await deleteCollection(collection.id); await refresh(); message('Collection deleted. Its articles are still in your library.'); onDeleted(); }
           catch { message('The collection could not be deleted.'); }
         }}>Delete</button>
@@ -195,6 +199,17 @@ export function CollectionView({ collection, collections, articles, packages, to
               </div>
             </li>;
           })}
+        </ul>}
+    </section>
+
+    <section className="packages" aria-labelledby="answers-title">
+      <h2 id="answers-title">AI responses</h2>
+      {!answers.length ? <p className="muted">None yet. Paste an answer from your AI assistant under <strong>AI responses</strong> and link it to this collection.</p> :
+        <ul className="collection-list" aria-label="AI responses in this collection">
+          {answers.map(r => <li key={r.id}><div className="item-text">
+            <button type="button" className="item-title" onClick={() => openResponse(r.id)}>{r.title}</button>
+            <span className="item-meta">{r.assistant || 'Assistant not stated'} · {day(r.respondedAt)}</span>
+          </div></li>)}
         </ul>}
     </section>
 

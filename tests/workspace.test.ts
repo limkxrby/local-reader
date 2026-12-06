@@ -192,7 +192,8 @@ describe('tab collection', () => {
     expect(list.find(t => t.tabId === 2)!.reason).toMatch(/Browser and extension pages/);
     expect(list.find(t => t.tabId === 3)!.reason).toMatch(/Extension stores/);
     expect(list.find(t => t.tabId === 4)).toMatchObject({ reason: '', duplicateOf: 1 });
-    expect(list.find(t => t.tabId === 5)!.reason).toMatch(/PDF/);
+    // PDFs can be collected since Phase 4; they are read with pdf.js.
+    expect(list.find(t => t.tabId === 5)!.reason).toBe('');
     expect(list.find(t => t.tabId === 6)!.reason).toMatch(/Unloaded/);
     expect(list.find(t => t.tabId === 8)).toMatchObject({ title: 'Untitled tab', reason: 'Address not available.' });
     expect(tabEligibility('https://user:pw@example.com/')).toMatch(/sign-in/);

@@ -1,5 +1,7 @@
 import { buildContext, sourceBlock, type ContextSource } from './context';
+import { buildContextJson, buildContextXml, isExportFormat, type ExportFormat } from './formats';
 import type { PromptTemplate } from './prompts';
+import { DEFAULT_REDACT, createRedactor, validateRedact, type RedactOptions, type RedactionSummary } from './redact';
 import { countWords, estimateTokens } from './tokens';
 
 // The Context Builder workspace: a list of sources, how much of each to include,
@@ -36,6 +38,8 @@ export interface Workspace {
   includeNotes: boolean;
   budget: number; // 0 means no budget
   optimize: OptimizeOptions;
+  format: ExportFormat;
+  redact: RedactOptions;
 }
 
 export const MAX_SOURCES = 50;
@@ -44,7 +48,7 @@ export const MAX_BUDGET = 2_000_000;
 export const DEFAULT_OPTIMIZE: OptimizeOptions = { enabled: false, duplicates: true, whitespace: true, boilerplate: true };
 
 export function emptyWorkspace(defaults: { promptId: string; includeHighlights: boolean; includeNotes: boolean }): Workspace {
-  return { sources: [], objective: '', customInstructions: '', budget: 0, optimize: { ...DEFAULT_OPTIMIZE }, ...defaults };
+  return { sources: [], objective: '', customInstructions: '', budget: 0, optimize: { ...DEFAULT_OPTIMIZE }, format: 'markdown', redact: validateRedact(DEFAULT_REDACT), ...defaults };
 }
 
 export function newSource(source: ContextSource): WorkspaceSource {
@@ -61,7 +65,8 @@ function validateSource(value: unknown): WorkspaceSource | null {
   const v = value as Record<string, unknown>;
   const s = v.source as Record<string, unknown> | undefined;
   if (!s || typeof s !== 'object' || typeof v.id !== 'string' || !v.id || typeof s.url !== 'string') return null;
-  try { const url = new URL(s.url); if (!['http:', 'https:'].includes(url.protocol)) return null; } catch { return null; }
+  // file: is used only for PDFs added from this computer (their name, never a real path).
+  try { const url = new URL(s.url); if (!['http:', 'https:', 'file:'].includes(url.protocol)) return null; } catch { return null; }
   const mode = CONTENT_MODES.some(m => m.id === v.mode) ? v.mode as ContentMode : 'full';
   const selected = Array.isArray(v.selected) ? [...new Set(v.selected.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 100_000))] : [];
   const highlights = Array.isArray(s.highlights) ? s.highlights.filter(h => h && typeof h === 'object').slice(0, 5000)
@@ -93,6 +98,8 @@ export function validateWorkspace(value: unknown, fallback: Workspace): Workspac
     promptId: typeof v.promptId === 'string' && v.promptId ? v.promptId.slice(0, 200) : fallback.promptId,
     includeHighlights: bool(v.includeHighlights, fallback.includeHighlights), includeNotes: bool(v.includeNotes, fallback.includeNotes), budget,
     optimize: { enabled: bool(o.enabled, false), duplicates: bool(o.duplicates, true), whitespace: bool(o.whitespace, true), boilerplate: bool(o.boilerplate, true) },
+    format: isExportFormat(v.format) ? v.format : 'markdown',
+    redact: validateRedact(v.redact),
   };
 }
 
@@ -295,10 +302,86 @@ export function hash(text: string): string {
   return `${text.length}:${(h >>> 0).toString(36)}`;
 }
 
+// Campaign and click-tracking parameters never change the page, so they are ignored
+// when comparing addresses. Other parameters are kept, in a stable order.
+const TRACKING = /^(utm_[a-z]+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|yclid|mc_cid|mc_eid|igshid|_hsenc|_hsmi|mkt_tok|ref_src|ref_url|spm|si)$/i;
 export const comparableUrl = (url: string) => {
-  try { const u = new URL(url); u.hash = ''; return `${u.hostname.replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`.toLocaleLowerCase(); }
+  try {
+    const u = new URL(url);
+    u.hash = '';
+    const params = [...u.searchParams].filter(([key]) => !TRACKING.test(key)).sort(([a], [b]) => a.localeCompare(b));
+    const search = params.length ? `?${new URLSearchParams(params)}` : '';
+    return `${u.hostname.replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${search}`.toLocaleLowerCase();
+  }
   catch { return url; }
 };
+
+// ---------- Near duplicates ----------
+
+// Pages that are mostly the same text (syndicated copies, print versions, a page and its
+// update) are found with MinHash over 5-word shingles: 64 numbers per source, computed
+// once per text, so comparing 50 sources stays fast.
+const SIGNATURE = 64;
+const SEEDS = Array.from({ length: SIGNATURE }, (_, i) => [Math.imul(i + 1, 0x9E3779B1) | 1, Math.imul(i + 7, 0x85EBCA77)] as const);
+interface Signature { size: number; mins: Uint32Array }
+const signatureCache = new Map<string, Signature | null>();
+
+function wordHash(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+
+export function signatureOf(content: string): Signature | null {
+  if (signatureCache.has(content)) return signatureCache.get(content)!;
+  const words = plain(content).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  let result: Signature | null = null;
+  if (words.length >= 30) {
+    const shingles = new Set<number>();
+    for (let i = 0; i + 5 <= words.length; i++) shingles.add(wordHash(words.slice(i, i + 5).join(' ')));
+    const mins = new Uint32Array(SIGNATURE).fill(0xFFFFFFFF);
+    for (const s of shingles) {
+      for (let k = 0; k < SIGNATURE; k++) {
+        const v = (Math.imul(SEEDS[k][0], s) + SEEDS[k][1]) >>> 0;
+        if (v < mins[k]) mins[k] = v;
+      }
+    }
+    result = { size: shingles.size, mins };
+  }
+  if (signatureCache.size > 120) signatureCache.delete(signatureCache.keys().next().value!);
+  signatureCache.set(content, result);
+  return result;
+}
+
+export interface Similarity { of: string; similarity: number; contained: boolean }
+export const SIMILAR_THRESHOLD = 0.5;
+export const CONTAINED_THRESHOLD = 0.8;
+
+// Maps a source id to an earlier source it largely repeats. Exact duplicates are reported
+// by findDuplicates instead. `contained` means the shorter text is mostly inside the other.
+export function findSimilar(items: WorkspaceSource[], exact: Map<string, string> = new Map()): Map<string, Similarity> {
+  const result = new Map<string, Similarity>();
+  const signed = items.map(item => ({ item, sig: exact.has(item.id) ? null : signatureOf(item.source.content) }));
+  for (let j = 1; j < signed.length; j++) {
+    const b = signed[j];
+    if (!b.sig) continue;
+    let best: Similarity | null = null;
+    for (let i = 0; i < j; i++) {
+      const a = signed[i];
+      if (!a.sig || exact.has(a.item.id)) continue;
+      let same = 0;
+      for (let k = 0; k < SIGNATURE; k++) if (a.sig.mins[k] === b.sig.mins[k]) same++;
+      const jaccard = same / SIGNATURE;
+      // Shared shingles estimated from the Jaccard index and the two set sizes.
+      const shared = jaccard * (a.sig.size + b.sig.size) / (1 + jaccard);
+      const containment = shared / Math.min(a.sig.size, b.sig.size);
+      const contained = jaccard < SIMILAR_THRESHOLD && containment >= CONTAINED_THRESHOLD;
+      if ((jaccard >= SIMILAR_THRESHOLD || contained) && (!best || jaccard > best.similarity)) best = { of: a.item.id, similarity: jaccard, contained };
+    }
+    if (best) result.set(b.item.id, best);
+  }
+  return result;
+}
 
 // Maps a source id to the id of an earlier source with the same address or the same text.
 export function findDuplicates(items: WorkspaceSource[]): Map<string, string> {
@@ -331,15 +414,29 @@ export interface PackageReport {
   included: SourceReport[];
   excluded: WorkspaceSource[];
   duplicates: Map<string, string>;
+  similar: Map<string, Similarity>;
   savedTokens: number;
   removedCount: number;
   budget: BudgetReport | null;
+  redaction: RedactionSummary | null;
 }
 
-export function buildPackage(ws: Workspace, template?: PromptTemplate): PackageReport {
+export function buildPackage(ws: Workspace, template?: PromptTemplate, generatedAt = new Date()): PackageReport {
   const included = ws.sources.filter(s => s.included);
   const shared = ws.optimize.boilerplate ? sharedBoilerplate(included) : new Set<string>();
-  const prepared = included.map(item => prepareSource(item, ws.optimize, shared));
+  // Redaction runs on everything the user wrote or collected; the source rules are fixed text.
+  const redactor = createRedactor(ws.redact ?? DEFAULT_REDACT);
+  const r = redactor.apply;
+  const prepared = included.map(item => {
+    const p = prepareSource(item, ws.optimize, shared);
+    if (!redactor.active) return p;
+    const s = p.source;
+    return { ...p, source: { ...s, title: r(s.title), url: r(s.url), author: r(s.author), content: r(s.content), notes: r(s.notes), highlights: s.highlights.map(h => ({ quote: r(h.quote), note: r(h.note) })) } };
+  });
+  const request = {
+    objective: r(ws.objective), customInstructions: r(ws.customInstructions), template: template && redactor.active ? { ...template, body: r(template.body) } : template,
+    includeHighlights: ws.includeHighlights, includeNotes: ws.includeNotes, sources: prepared.map(p => p.source),
+  };
   const reports = prepared.map((p, index): SourceReport => {
     const item = included[index];
     const block = sourceBlock(p.source, index, ws);
@@ -349,18 +446,17 @@ export function buildPackage(ws: Workspace, template?: PromptTemplate): PackageR
       passages: p.passages, picked: p.picked, sections: p.sections, removed: p.removed, savedTokens: p.savedTokens, empty: p.empty,
     };
   });
-  const output = included.length ? buildContext({
-    objective: ws.objective, customInstructions: ws.customInstructions, template,
-    includeHighlights: ws.includeHighlights, includeNotes: ws.includeNotes, sources: prepared.map(p => p.source),
-  }) : '';
+  const output = !included.length ? '' : ws.format === 'json' ? buildContextJson(request, generatedAt) : ws.format === 'xml' ? buildContextXml(request, generatedAt) : buildContext(request);
+  const duplicates = findDuplicates(ws.sources);
   const tokens = estimateTokens(output);
   const budget = ws.budget > 0 ? {
     budget: ws.budget, used: tokens / ws.budget, remaining: Math.max(0, ws.budget - tokens), over: Math.max(0, tokens - ws.budget),
     largest: [...reports].sort((a, b) => b.tokens - a.tokens).slice(0, 3),
   } : null;
   return {
-    output, tokens, included: reports, excluded: ws.sources.filter(s => !s.included), duplicates: findDuplicates(ws.sources),
+    output, tokens, included: reports, excluded: ws.sources.filter(s => !s.included), duplicates, similar: findSimilar(ws.sources, duplicates),
     savedTokens: reports.reduce((sum, r) => sum + r.savedTokens, 0),
     removedCount: ws.optimize.enabled ? reports.reduce((sum, r) => sum + r.removed.length, 0) : 0, budget,
+    redaction: redactor.active ? redactor.summary() : null,
   };
 }

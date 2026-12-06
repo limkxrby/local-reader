@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { getSettings, importBookmarks, listArticles, listCollections, listPackages, listPrompts, restoreBackup } from './storage';
+import { getSettings, importBookmarks, listArticles, listCollections, listPackages, listPrompts, listResponses, restoreBackup } from './storage';
 import { makeBackup, type Article } from './model';
 import { parseFullBackup } from './backup';
 import type { Collection, ContextPackage } from './collections';
 import { CollectionView, NewCollection } from './ResearchLibrary';
+import { ResponseDetail, ResponsesView } from './ResponseLibrary';
+import type { AiResponse } from './responses';
+import { downloadFile, makeZip, obsidianFileName, obsidianNote, obsidianVault } from './formats';
 import { estimateTokens, formatTokens } from './tokens';
 import { parsePocketCsv, type PocketImport } from './pocket';
 import { sanitizeContent } from './sanitize';
@@ -15,7 +18,7 @@ import { articleMarkdown, downloadMarkdown } from './research';
 import './theme.css';
 import './library.css';
 
-type Route = { article: string; collection: string; creating: boolean };
+type Route = { article: string; collection: string; creating: boolean; responses: boolean; response: string };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function App() {
@@ -23,7 +26,8 @@ function App() {
   const [articles, setArticles] = useState<Article[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [packages, setPackages] = useState<ContextPackage[]>([]);
-  const [route, setRoute] = useState<Route>({ article: params.get('article') || '', collection: params.get('collection') || '', creating: false });
+  const [responses, setResponses] = useState<AiResponse[]>([]);
+  const [route, setRoute] = useState<Route>({ article: params.get('article') || '', collection: params.get('collection') || '', creating: false, responses: params.has('responses'), response: params.get('response') || '' });
   const [query, setQuery] = useState('');
   const [message, setMessage] = useState(params.get('error') || '');
   const [loading, setLoading] = useState(true);
@@ -38,6 +42,7 @@ function App() {
   const [pocketPreview, setPocketPreview] = useState<PocketImport | null>(null);
   const active = articles.find(article => article.url === route.article);
   const collection = collections.find(c => c.id === route.collection);
+  const response = responses.find(r => r.id === route.response);
   const tokens = useMemo(() => new Map(articles.map(a => [a.url, a.text ? estimateTokens(a.text) : 0])), [articles]);
   const live = articles.filter(a => !a.deleted);
   const filtered = useMemo(() => {
@@ -50,8 +55,8 @@ function App() {
 
   async function refresh() {
     try {
-      const [a, c, p] = await Promise.all([listArticles(), listCollections(), listPackages()]);
-      setArticles(a); setCollections(c); setPackages(p);
+      const [a, c, p, r] = await Promise.all([listArticles(), listCollections(), listPackages(), listResponses()]);
+      setArticles(a); setCollections(c); setPackages(p); setResponses(r);
     } catch { setMessage('Your library could not be opened. Check browser storage availability and try again.'); }
     finally { setLoading(false); }
   }
@@ -67,12 +72,14 @@ function App() {
   }, [pocketPreview]);
 
   function navigate(next: Partial<Route>) {
-    const target = { article: '', collection: '', creating: false, ...next };
+    const target = { article: '', collection: '', creating: false, responses: false, response: '', ...next };
     setRoute(target);
     const address = new URL(location.href);
     address.search = '';
     if (target.article) address.searchParams.set('article', target.article);
     else if (target.collection) address.searchParams.set('collection', target.collection);
+    else if (target.response) address.searchParams.set('response', target.response);
+    else if (target.responses) address.searchParams.set('responses', '');
     history.replaceState(null, '', address);
     window.scrollTo(0, 0);
   }
@@ -81,8 +88,8 @@ function App() {
   async function exportLibrary() {
     setBusy(true);
     try {
-      const [all, prompts, settings, allCollections, allPackages] = await Promise.all([listArticles(), listPrompts(), getSettings(), listCollections(), listPackages()]);
-      const backup = makeBackup(all, { prompts, settings, collections: allCollections, packages: allPackages });
+      const [all, prompts, settings, allCollections, allPackages, allResponses] = await Promise.all([listArticles(), listPrompts(), getSettings(), listCollections(), listPackages(), listResponses()]);
+      const backup = makeBackup(all, { prompts, settings, collections: allCollections, packages: allPackages, responses: allResponses });
       const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
@@ -108,7 +115,7 @@ function App() {
       });
       const added = await restoreBackup({ ...contents, articles: incoming });
       await refresh();
-      const extras = [added.prompts && plural(added.prompts, 'prompt'), added.collections && plural(added.collections, 'collection'), added.packages && plural(added.packages, 'context package')].filter(Boolean);
+      const extras = [added.prompts && plural(added.prompts, 'prompt'), added.collections && plural(added.collections, 'collection'), added.packages && plural(added.packages, 'context package'), added.responses && plural(added.responses, 'AI response')].filter(Boolean);
       setMessage(`Restored ${plural(added.articles, 'article')}${extras.length ? ` and ${extras.join(', ')}` : ''}. Existing items were kept.`);
     } catch (error) { setMessage(error instanceof Error ? `${error.message} Nothing was changed.`.replace('changed. Nothing was changed.', 'changed.') : 'Could not restore this backup. Nothing was changed.'); }
     finally { setBusy(false); if (upload.current) upload.current.value = ''; }
@@ -144,6 +151,16 @@ function App() {
     finally { setBusy(false); }
   }
 
+  const collectionsOf = (url: string) => collections.filter(c => c.articleUrls.includes(url)).map(c => c.name);
+  function exportObsidian(name: string, list: Article[], description = '') {
+    const zip = makeZip(obsidianVault(name, list, { description, collectionsOf }));
+    downloadFile(zip, `${obsidianFileName(name)}.zip`, 'application/zip');
+    setMessage(`Obsidian export started: ${plural(list.length, 'note')} in a ZIP file. Unzip it into your vault.`);
+  }
+  const openResponse = (id: string) => navigate({ responses: true, response: id });
+  const openCollection = (id: string) => navigate({ collection: id });
+  const onLibraryHome = !route.collection && !route.creating && !route.article && !route.responses;
+
   const collectionButton = (c: Collection) => <li key={c.id}><button className="navitem" aria-current={route.collection === c.id && !route.article ? 'page' : undefined} onClick={() => navigate({ collection: c.id })}>
     <span className="nav-name">{c.name}</span><span className="nav-count">{c.articleUrls.length}</span></button></li>;
 
@@ -162,8 +179,9 @@ function App() {
       <aside className="sidebar">
         <nav aria-label="Library">
           <ul className="nav-list">
-            <li><button className="navitem" aria-current={!route.collection && !route.creating && !route.article && view !== 'trash' ? 'page' : undefined} onClick={() => { setView('all'); navigate({}); }}><span className="nav-name">All articles</span><span className="nav-count">{live.length}</span></button></li>
-            <li><button className="navitem" aria-current={view === 'trash' && !route.collection && !route.article ? 'page' : undefined} onClick={() => { setView('trash'); navigate({}); }}><span className="nav-name">Trash</span><span className="nav-count">{articles.length - live.length}</span></button></li>
+            <li><button className="navitem" aria-current={onLibraryHome && view !== 'trash' ? 'page' : undefined} onClick={() => { setView('all'); navigate({}); }}><span className="nav-name">All articles</span><span className="nav-count">{live.length}</span></button></li>
+            <li><button className="navitem" aria-current={route.responses ? 'page' : undefined} onClick={() => navigate({ responses: true })}><span className="nav-name">AI responses</span><span className="nav-count">{responses.length}</span></button></li>
+            <li><button className="navitem" aria-current={onLibraryHome && view === 'trash' ? 'page' : undefined} onClick={() => { setView('trash'); navigate({}); }}><span className="nav-name">Trash</span><span className="nav-count">{articles.length - live.length}</span></button></li>
           </ul>
           <div className="nav-heading"><h2>Collections</h2><button className="icon" aria-label="New collection" onClick={() => navigate({ creating: true })}>+</button></div>
           {activeCollections.length ? <ul className="nav-list">{activeCollections.map(collectionButton)}</ul> : <p className="nav-empty">Group articles by project. <button className="link" onClick={() => navigate({ creating: true })}>Create one</button></p>}
@@ -173,10 +191,11 @@ function App() {
           <h2>Your data</h2>
           <button disabled={busy || loading} onClick={() => void exportLibrary()}>Export backup</button>
           <button disabled={busy || loading || !filtered.length} onClick={() => { downloadMarkdown(filtered.map(articleMarkdown).join('\n---\n\n'), 'local-reader-research.md'); setMessage(`Markdown download started for ${filtered.length} articles in the current view.`); }}>Export current view as Markdown</button>
+          <button disabled={busy || loading || !filtered.length} onClick={() => exportObsidian(view === 'trash' ? 'Local Reader trash' : 'Local Reader', filtered)}>Export current view for Obsidian</button>
           <button disabled={busy || loading} onClick={() => upload.current?.click()}>Restore backup</button>
           <button disabled={busy || loading} onClick={() => pocketUpload.current?.click()}>Import Pocket CSV</button>
           <button disabled={busy || loading} onClick={() => omnivoreUpload.current?.click()}>Import Omnivore folder</button>
-          <small>Extract the Omnivore ZIP first, then choose its folder. Backups include articles, notes, highlights, trash, prompts, collections and context packages.</small>
+          <small>Extract the Omnivore ZIP first, then choose its folder. Backups include articles, notes, highlights, trash, prompts, collections, context packages and AI responses.</small>
           <a className="privacy-link" href="privacy.html">Privacy &amp; data</a>
           <input ref={omnivoreUpload} className="visually-hidden" type="file" multiple aria-label="Choose Omnivore export folder" onChange={e => void previewOmnivore(e.target.files)} />
           <input ref={upload} className="visually-hidden" type="file" accept=".json,application/json" aria-label="Restore backup file" onChange={event => void restore(event.target.files?.[0])} />
@@ -209,10 +228,14 @@ function App() {
             <h1>{active.title}</h1>
             <p className="byline">{active.byline || (active.source === 'pocket' ? 'Imported Pocket bookmark' : 'Saved article')}{active.text ? ` · ${Math.max(1, Math.ceil(active.text.split(/\s+/).length / 220))} min read · ${formatTokens(tokens.get(active.url) ?? 0)} (estimate)` : ''}</p>
             <Reader key={active.url} article={active} refresh={refresh} message={setMessage} collections={collections} />
-            <footer><a href={active.url} target="_blank" rel="noopener noreferrer">Visit original page ↗</a><p>{active.source === 'saved' ? 'Text-only copy' : `Imported from ${active.source}`} · saved {new Date(active.savedAt).toLocaleDateString()}</p></footer>
+            <footer><a href={active.url} target="_blank" rel="noopener noreferrer">Visit original page ↗</a>
+              <button type="button" className="link" onClick={() => { downloadFile(obsidianNote(active, { collections: collectionsOf(active.url) }), `${obsidianFileName(active.title)}.md`, 'text/markdown;charset=utf-8'); setMessage('Obsidian note download started.'); }}>Export for Obsidian</button><p>{active.source === 'saved' ? 'Text-only copy' : `Imported from ${active.source}`} · saved {new Date(active.savedAt).toLocaleDateString()}</p></footer>
           </article>
         </> : route.creating ? <NewCollection collections={collections} onCancel={() => navigate({})} onCreated={async c => { await refresh(); navigate({ collection: c.id }); setMessage(`Created “${c.name}”. Add articles to it.`); }} />
-        : route.collection ? (collection ? <CollectionView key={collection.id} collection={collection} collections={collections} articles={articles} packages={packages} tokens={tokens} refresh={refresh} message={setMessage} openArticle={openArticle} onDeleted={() => navigate({})} />
+        : route.response ? (response ? <ResponseDetail key={response.id} response={response} collections={collections} packages={packages} refresh={refresh} message={setMessage} back={() => navigate({ responses: true })} openCollection={openCollection} />
+          : loading ? <p role="status">Opening response…</p> : <div className="empty"><h2>This response no longer exists.</h2><button onClick={() => navigate({ responses: true })}>Back to AI responses</button></div>)
+        : route.responses ? <ResponsesView responses={responses} collections={collections} packages={packages} refresh={refresh} message={setMessage} openResponse={openResponse} openCollection={openCollection} />
+        : route.collection ? (collection ? <CollectionView key={collection.id} collection={collection} collections={collections} articles={articles} packages={packages} responses={responses} tokens={tokens} refresh={refresh} message={setMessage} openArticle={openArticle} openResponse={openResponse} exportObsidian={exportObsidian} onDeleted={() => navigate({})} />
           : loading ? <p role="status">Opening collection…</p> : <div className="empty"><h2>This collection no longer exists.</h2><button onClick={() => navigate({})}>Back to library</button></div>)
         : <>
           <div className="library-heading"><div><h1>{view === 'trash' ? 'Trash' : 'Library'}</h1><p>{view === 'trash' ? 'Trashed articles stay here and in backups until you restore them.' : 'Saved articles, highlights and notes, kept on this device.'}</p></div><span className="count">{live.length} saved</span></div>

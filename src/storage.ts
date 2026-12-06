@@ -3,10 +3,11 @@ import { validateArticle, type Article, type ArticleInput, type BackupContents }
 import { validatePrompt, validateSettings, type AiSettings, type PromptTemplate } from './prompts';
 import { validateWorkspace, type Workspace } from './workspace';
 import { MAX_COLLECTIONS, validateCollection, validatePackage, type Collection, type ContextPackage } from './collections';
+import { MAX_RESPONSES, validateResponse, type AiResponse } from './responses';
 
-// Versions 2 and 3 (Local Reader 2.0) only add stores; the articles store is never touched.
+// Versions 2–4 (Local Reader 2.0) only add stores; the articles store is never touched.
 // Every connection opens through here so the stores are always created first.
-const db = (blocking?: () => void) => openDB('local-reader', 3, {
+const db = (blocking?: () => void) => openDB('local-reader', 4, {
   ...(blocking ? { blocking } : {}),
   upgrade(database, oldVersion) {
     if (oldVersion < 1) database.createObjectStore('articles', { keyPath: 'url' });
@@ -19,6 +20,7 @@ const db = (blocking?: () => void) => openDB('local-reader', 3, {
       database.createObjectStore('collections', { keyPath: 'id' });
       database.createObjectStore('packages', { keyPath: 'id' });
     }
+    if (oldVersion < 4) database.createObjectStore('responses', { keyPath: 'id' });
   },
 });
 
@@ -161,15 +163,17 @@ export async function updateCollection(id: string, change: (current: Collection)
   } finally { database.close(); }
 }
 
-// Deleting a collection keeps its articles and its saved packages; the packages are unlinked.
+// Deleting a collection keeps its articles, saved packages and AI responses; those are unlinked.
 export async function deleteCollection(id: string): Promise<void> {
   const database = await db();
   try {
-    const tx = database.transaction(['collections', 'packages'], 'readwrite');
+    const tx = database.transaction(['collections', 'packages', 'responses'], 'readwrite');
     await tx.objectStore('collections').delete(id);
-    const packages = tx.objectStore('packages');
-    for (const value of await packages.getAll()) {
-      if (value?.collectionId === id) await packages.put({ ...value, collectionId: '' });
+    for (const name of ['packages', 'responses'] as const) {
+      const store = tx.objectStore(name);
+      for (const value of await store.getAll()) {
+        if (value?.collectionId === id) await store.put({ ...value, collectionId: '' });
+      }
     }
     await tx.done;
   } finally { database.close(); }
@@ -197,6 +201,50 @@ export async function deletePackage(id: string): Promise<void> {
   try { await database.delete('packages', id); } finally { database.close(); }
 }
 
+// ---------- AI responses ----------
+
+export async function listResponses(): Promise<AiResponse[]> {
+  const database = await db();
+  try {
+    const items: AiResponse[] = [];
+    for (const value of await database.getAll('responses')) { try { items.push(validateResponse(value)); } catch { /* skip a damaged record */ } }
+    return items.sort((x, y) => y.respondedAt - x.respondedAt);
+  } finally { database.close(); }
+}
+
+// Adds several responses in one transaction: all of them are stored, or none.
+export async function addResponses(values: AiResponse[]): Promise<void> {
+  const responses = values.map(validateResponse);
+  const database = await db();
+  try {
+    const tx = database.transaction('responses', 'readwrite');
+    if (await tx.store.count() + responses.length > MAX_RESPONSES) {
+      tx.done.catch(() => undefined);
+      tx.abort();
+      throw new Error(`You can keep up to ${MAX_RESPONSES} AI responses.`);
+    }
+    await Promise.all([...responses.map(r => tx.store.add(r)), tx.done]);
+  } finally { database.close(); }
+}
+
+export async function updateResponse(id: string, change: (current: AiResponse) => AiResponse): Promise<AiResponse> {
+  const database = await db();
+  try {
+    const tx = database.transaction('responses', 'readwrite');
+    const current = await tx.store.get(id);
+    if (!current) throw new Error('This response no longer exists.');
+    const next = validateResponse({ ...change(validateResponse(current)), id, updatedAt: Date.now() });
+    await tx.store.put(next);
+    await tx.done;
+    return next;
+  } finally { database.close(); }
+}
+
+export async function deleteResponse(id: string): Promise<void> {
+  const database = await db();
+  try { await database.delete('responses', id); } finally { database.close(); }
+}
+
 // Saved articles chosen in the library, handed to the Context Builder once.
 export async function saveHandoff(urls: string[]): Promise<void> {
   const database = await db();
@@ -217,17 +265,18 @@ export async function takeHandoff(): Promise<string[]> {
 
 // One transaction across all stores: a failed restore changes nothing.
 // Existing records always win; settings are restored only when none exist.
-export async function restoreBackup(contents: BackupContents & { collections?: Collection[]; packages?: ContextPackage[] }): Promise<{ articles: number; prompts: number; collections: number; packages: number }> {
+export async function restoreBackup(contents: BackupContents & { collections?: Collection[]; packages?: ContextPackage[]; responses?: AiResponse[] }): Promise<{ articles: number; prompts: number; collections: number; packages: number; responses: number }> {
   const articles = contents.articles.map(validateArticle);
   const prompts = contents.prompts.map(validatePrompt);
   const collections = (contents.collections ?? []).map(validateCollection);
   const packages = (contents.packages ?? []).map(validatePackage);
+  const responses = (contents.responses ?? []).map(validateResponse);
   const settings = contents.settings ? validateSettings(contents.settings) : null;
   const database = await db();
   try {
-    const tx = database.transaction(['articles', 'prompts', 'settings', 'collections', 'packages'], 'readwrite');
-    const result = { articles: 0, prompts: 0, collections: 0, packages: 0 };
-    const addNew = async (store: 'articles' | 'prompts' | 'collections' | 'packages', key: string, value: unknown) => {
+    const tx = database.transaction(['articles', 'prompts', 'settings', 'collections', 'packages', 'responses'], 'readwrite');
+    const result = { articles: 0, prompts: 0, collections: 0, packages: 0, responses: 0 };
+    const addNew = async (store: 'articles' | 'prompts' | 'collections' | 'packages' | 'responses', key: string, value: unknown) => {
       if (await tx.objectStore(store).getKey(key)) return;
       await tx.objectStore(store).add(value as never);
       result[store]++;
@@ -236,11 +285,14 @@ export async function restoreBackup(contents: BackupContents & { collections?: C
     for (const prompt of prompts) await addNew('prompts', prompt.id, prompt);
     for (const collection of collections) await addNew('collections', collection.id, collection);
     for (const pkg of packages) await addNew('packages', pkg.id, pkg);
-    if (await tx.objectStore('collections').count() > MAX_COLLECTIONS) {
+    for (const response of responses) await addNew('responses', response.id, response);
+    const limit = await tx.objectStore('collections').count() > MAX_COLLECTIONS ? `${MAX_COLLECTIONS} collections`
+      : await tx.objectStore('responses').count() > MAX_RESPONSES ? `${MAX_RESPONSES} AI responses` : '';
+    if (limit) {
       // Abort explicitly: throwing alone would let the requests already made commit.
       tx.done.catch(() => undefined);
       tx.abort();
-      throw new Error(`Restoring would exceed ${MAX_COLLECTIONS} collections. Nothing was changed.`);
+      throw new Error(`Restoring would exceed ${limit}. Nothing was changed.`);
     }
     if (settings && !(await tx.objectStore('settings').getKey('ai'))) await tx.objectStore('settings').add({ key: 'ai', value: settings });
     await tx.done;

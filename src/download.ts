@@ -12,19 +12,34 @@ export function permissionOrigins(articles: Article[]): string[] {
 }
 
 export async function downloadArticle(article: Article, signal: AbortSignal): Promise<Article> {
+  const { page } = await fetchPage(article.url, signal);
+  const extracted = extractArticle(page, article.url);
+  return { ...article, content: extracted.content, text: extracted.text, byline: extracted.byline };
+}
+
+// Fetches one page without cookies or referrer and returns a sanitised, inert document.
+// Redirects are never followed, so no other address (and no other website) is contacted.
+// With explainRedirects, a redirect is reported as such instead of as a generic failure.
+export async function fetchPage(address: string, signal: AbortSignal, options: { explainRedirects?: boolean } = {}): Promise<{ page: Document; url: string }> {
   const timeout = AbortSignal.timeout(20_000);
   const combined = AbortSignal.any([signal, timeout]);
+  const requested = normalizeUrl(address);
   let response: Response;
   try {
-    response = await fetch(normalizeUrl(article.url), {
+    response = await fetch(requested, {
       signal: combined, credentials: 'omit', referrerPolicy: 'no-referrer',
-      redirect: 'error', cache: 'no-store',
+      redirect: options.explainRedirects ? 'manual' : 'error', cache: 'no-store',
     });
   } catch {
     if (signal.aborted) throw new Error('Download cancelled.');
     if (timeout.aborted) throw new Error('Page took longer than 20 seconds. Retry when the site is available.');
     throw new Error('Could not fetch this page. It may redirect or block downloads. Open it and use the toolbar to save.');
   }
+  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    throw new Error('This address redirects to another page, so it was not read. Open it in a tab to see where it leads.');
+  }
+  const finalUrl = response.url ? normalizeUrl(response.url) : requested;
+  if (new URL(finalUrl).origin !== new URL(requested).origin) throw new Error('This page redirects to another website, so it was not read.');
   if (!response.ok) throw new Error(`Site returned HTTP ${response.status}.`);
   const type = response.headers.get('content-type') || '';
   if (!/^text\/html\b|^application\/xhtml\+xml\b/i.test(type)) throw new Error('This URL did not return an HTML article.');
@@ -52,9 +67,7 @@ export async function downloadArticle(article: Article, signal: AbortSignal): Pr
     FORBID_TAGS: ['script', 'style', 'link', 'base', 'meta', 'img', 'video', 'audio', 'source', 'iframe', 'object', 'embed', 'svg', 'math', 'form', 'input', 'textarea', 'select', 'button'],
     ALLOWED_ATTR: ['href', 'title', 'class', 'id'], ALLOW_DATA_ATTR: false,
   });
-  const page = new DOMParser().parseFromString(clean, 'text/html');
-  const extracted = extractArticle(page, article.url);
-  return { ...article, content: extracted.content, text: extracted.text, byline: extracted.byline };
+  return { page: new DOMParser().parseFromString(clean, 'text/html'), url: finalUrl };
 }
 
 export interface DownloadResult { url: string; title: string; error?: string }

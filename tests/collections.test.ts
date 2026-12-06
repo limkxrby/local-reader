@@ -154,12 +154,12 @@ describe('collection storage', () => {
     const restoredPkg = packageFromWorkspace(workspace([newSource(sourceFromArticle(extra))]), { id: 'p-new', name: 'New', collectionId: 'r', storage: 'snapshot' }, []).pkg;
     const result = await restoreBackup({ articles: [extra], prompts: [], settings: null,
       collections: [collection('r', 'Restored', [extra.url]), collection('z', 'Older Zeta copy')], packages: [restoredPkg] });
-    expect(result).toEqual({ articles: 1, prompts: 0, collections: 1, packages: 1 });
+    expect(result).toEqual({ articles: 1, prompts: 0, collections: 1, packages: 1, responses: 0 });
     expect((await listCollections()).find(c => c.id === 'z')?.name).toBe('Zeta');
 
     // Restoring again adds nothing: duplicates are skipped.
     expect(await restoreBackup({ articles: [extra], prompts: [], settings: null, collections: [collection('r', 'Restored')], packages: [restoredPkg] }))
-      .toEqual({ articles: 0, prompts: 0, collections: 0, packages: 0 });
+      .toEqual({ articles: 0, prompts: 0, collections: 0, packages: 0, responses: 0 });
 
     // A restore that would pass the collection limit is rolled back as a whole.
     const before = { articles: (await listArticles()).length, collections: (await listCollections()).length, packages: (await listPackages()).length };

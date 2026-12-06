@@ -1,11 +1,14 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { copyText } from './ai';
-import { AddSaved, CollectTabs } from './Collect';
-import { formatDate, sourceFromArticle, type ContextSource } from './context';
+import { AddSaved, CollectDocs, CollectTabs } from './Collect';
+import { formatDate, isLocalFile, localFileName, sourceFromArticle, type ContextSource } from './context';
+import { EXPORT_FORMATS, downloadFile, type ExportFormat } from './formats';
+import { localPdfUrl, pdfToSource } from './pdf';
+import { REDACT_PATTERNS, parseTerms, type RedactPattern } from './redact';
+import type { Collected } from './tabs';
 import { validateArticle, type Article } from './model';
 import { PLATFORMS, platformTarget, type PlatformId } from './platforms';
 import { NO_TEMPLATE, findPrompt, type AiSettings, type PromptTemplate } from './prompts';
-import { downloadMarkdown } from './research';
 import { clearDraft, deletePackage, getDraft, getWorkspace, listArticles, listCollections, listPackages, openWorkspaceWriter, savePackage, saveWorkspace, takeHandoff, updateSettings } from './storage';
 import { resolvePackage, workspaceFromPackage, type Collection, type ContextPackage, type ResolvedSource } from './collections';
 import { OpenPackages, ReviewPackage, SavePackage } from './Packages';
@@ -13,14 +16,14 @@ import { TemplateSelect } from './TemplateSelect';
 import { TOKEN_ESTIMATE_NOTE, countWords, estimateTokens, formatNumber, formatTokens } from './tokens';
 import {
   BUDGET_PRESETS, CONTENT_MODES, MAX_BUDGET, MAX_SOURCES, blocksOf, buildPackage, comparableUrl, emptyWorkspace, modeLabel, newSource, splitSections,
-  type ContentMode, type PackageReport, type SourceReport, type Workspace, type WorkspaceSource,
+  type ContentMode, type PackageReport, type Similarity, type SourceReport, type Workspace, type WorkspaceSource,
 } from './workspace';
 
-const domain = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const domain = (url: string) => isLocalFile(url) ? 'Local file' : (() => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } })();
 const slug = (text: string) => text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'context';
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
 
-interface Notice { text: string; action?: { label: string; run: () => void } }
+interface Notice { text: string; details?: string[]; action?: { label: string; run: () => void } }
 
 function addSources(ws: Workspace, list: ContextSource[]) {
   const known = new Map(ws.sources.map(s => [comparableUrl(s.source.url), s]));
@@ -41,7 +44,9 @@ function addSources(ws: Workspace, list: ContextSource[]) {
 export function Builder({ settings, prompts, articles, say, templateId, setTemplateId }: { settings: AiSettings; prompts: PromptTemplate[]; articles: Article[]; say: (text: string) => void; templateId: string; setTemplateId: (id: string) => void }) {
   const [ws, setWs] = useState<Workspace | null>(null);
   const [selectedId, setSelectedId] = useState('');
-  const [dialog, setDialog] = useState<'collect' | 'saved' | 'save-package' | 'packages' | null>(null);
+  const [dialog, setDialog] = useState<'collect' | 'docs' | 'saved' | 'save-package' | 'packages' | null>(null);
+  const [reading, setReading] = useState('');
+  const pdfInput = useRef<HTMLInputElement>(null);
   const [review, setReview] = useState<{ pkg: ContextPackage; resolved: ResolvedSource[] } | null>(null);
   const [loaded, setLoaded] = useState<ContextPackage | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -159,7 +164,8 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
   }
   function confirmPackage() {
     if (!review) return;
-    const next = workspaceFromPackage(review.pkg, review.resolved);
+    // Redaction choices stay as they are: packages never store them.
+    const next = { ...workspaceFromPackage(review.pkg, review.resolved), redact: ws!.redact };
     setWs(next);
     setSelectedId(next.sources[0]?.id ?? '');
     if (next.promptId === NO_TEMPLATE || findPrompt(next.promptId, prompts)) setTemplateId(next.promptId);
@@ -237,17 +243,47 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
     if (!report?.output) return;
     const single = report.included.length === 1 ? report.included[0].title : '';
     const name = slug(single || ws!.objective || 'research-context');
-    downloadMarkdown(report.output, `${name}-${new Date().toLocaleDateString('en-CA')}.md`);
-    say('Markdown download started.');
+    const format = EXPORT_FORMATS.find(f => f.id === ws!.format)!;
+    downloadFile(report.output, `${name}-${new Date().toLocaleDateString('en-CA')}.${format.extension}`, `${format.mime};charset=utf-8`);
+    say(`${format.label} download started.`);
+  }
+
+  // PDFs chosen from this computer are read here; only the file name is kept, never its path.
+  async function addPdfs(files: FileList | null) {
+    const list = [...(files ?? [])].slice(0, 10);
+    if (pdfInput.current) pdfInput.current.value = '';
+    if (!list.length) return;
+    const failed: string[] = [];
+    let added = 0;
+    for (const file of list) {
+      setReading(`Reading “${clip(file.name, 60)}”…`);
+      try {
+        const source = await pdfToSource(await file.arrayBuffer(), { url: localPdfUrl(file.name), name: file.name });
+        const result = add([source]);
+        if (result.added[0]) { added++; setSelectedId(result.added[0].id); }
+        else failed.push(`${file.name}: ${result.full ? `The Context Builder holds up to ${MAX_SOURCES} sources.` : 'Already in your sources.'}`);
+      } catch (error) { failed.push(`${file.name}: ${error instanceof Error ? error.message : 'This PDF could not be read.'}`); }
+    }
+    setReading('');
+    if (files && files.length > 10) failed.push(`${files.length - 10} more not read: choose up to 10 PDFs at a time.`);
+    const summary = added ? `Added ${added} PDF${added === 1 ? '' : 's'}.` : 'No PDF was added.';
+    setNotice({ text: failed.length ? `${summary} Not added:` : summary, details: failed });
   }
 
   const dialogs = <>
-    {dialog === 'collect' && <CollectTabs existing={existing} onClose={() => setDialog(null)} onAdd={article => {
+    {dialog === 'collect' && <CollectTabs existing={existing} onClose={() => setDialog(null)} onAdd={(collected: Collected) => {
+      const source = collected.kind === 'pdf' ? collected.source : fromArticle(collected.article);
+      const first = add([source]).added[0];
+      if (first) setSelectedId(id => id || first.id);
+      return estimateTokens(source.content);
+    }} />}
+    {dialog === 'docs' && <CollectDocs existing={existing} onClose={() => setDialog(null)} onAdd={article => {
       const source = fromArticle(article);
       const first = add([source]).added[0];
       if (first) setSelectedId(id => id || first.id);
       return estimateTokens(source.content);
     }} />}
+    <input ref={pdfInput} className="visually-hidden" type="file" accept=".pdf,application/pdf" multiple aria-label="Choose PDF files" tabIndex={-1} onChange={e => void addPdfs(e.target.files)} />
     {dialog === 'saved' && <AddSaved articles={library} existing={existing} onClose={() => setDialog(null)} onAdd={list => {
       const { added, full } = add(list.map(a => sourceFromArticle(a)));
       setDialog(null);
@@ -267,7 +303,7 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
     }} />}
     {review && <ReviewPackage pkg={review.pkg} resolved={review.resolved} replacing={ws.sources.length} onClose={() => setReview(null)} onConfirm={confirmPackage} />}
   </>;
-  const openDialog = async (which: 'collect' | 'saved') => {
+  const openDialog = async (which: 'collect' | 'docs' | 'saved') => {
     if (which === 'saved') setLibrary(await listArticles().catch(() => library));
     setDialog(which);
   };
@@ -280,8 +316,12 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
     <div className="empty-actions">
       <button type="button" className="primary" onClick={() => void openDialog('collect')}>Collect open tabs</button>
       <button type="button" onClick={() => void openDialog('saved')}>Add saved articles</button>
+      <button type="button" onClick={() => void openDialog('docs')}>Collect documentation</button>
+      <button type="button" disabled={Boolean(reading)} onClick={() => pdfInput.current?.click()}>Add PDF files</button>
       <button type="button" onClick={() => void showPackages('packages')}>Open a saved package</button>
     </div>
+    {reading && <p role="status" className="muted">{reading}</p>}
+    {notice && <p role="status" className="muted">{notice.text}</p>}
     <p className="muted small">You can also open any page, then choose <strong>Preview &amp; edit</strong> from the Local Reader toolbar button.</p>
   </section> : <div className="workspace">
     <section className="panel sources" aria-labelledby="sources-title">
@@ -291,14 +331,18 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
       <div className="add-row">
         <button type="button" onClick={() => void openDialog('collect')}>Collect tabs</button>
         <button type="button" onClick={() => void openDialog('saved')}>Add saved</button>
+        <button type="button" onClick={() => void openDialog('docs')}>Docs</button>
+        <button type="button" disabled={Boolean(reading)} onClick={() => pdfInput.current?.click()}>PDF</button>
         <button type="button" onClick={() => void showPackages('packages')}>Packages</button>
       </div>
+      {reading && <p role="status" className="muted small">{reading}</p>}
       {loadError && <p className="error" role="alert">{loadError}</p>}
-      {notice && <div className="notice" role="status"><span>{notice.text}</span>{notice.action && <button type="button" className="link" onClick={notice.action.run}>{notice.action.label}</button>}<button type="button" className="icon" aria-label="Dismiss" onClick={() => setNotice(null)}>✕</button></div>}
+      {notice && <div className="notice" role="status"><span>{notice.text}{notice.details?.length ? <ul className="notice-list">{notice.details.map(d => <li key={d}>{d}</li>)}</ul> : null}</span>{notice.action && <button type="button" className="link" onClick={notice.action.run}>{notice.action.label}</button>}<button type="button" className="icon" aria-label="Dismiss" onClick={() => setNotice(null)}>✕</button></div>}
       <ol className="source-list">
         {ws.sources.map((item, index) => {
           const r = reports.get(item.id);
           const dup = report.duplicates.get(item.id);
+          const like = report.similar.get(item.id);
           const title = item.source.title || 'Untitled source';
           return <li key={item.id} className={`${item.id === current?.id ? 'current' : ''}${item.included ? '' : ' excluded'}`}>
             <input type="checkbox" checked={item.included} aria-label={`Include ${title}`} onChange={e => setSource(item.id, () => ({ included: e.target.checked }))} />
@@ -306,6 +350,7 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
               <span className="source-title"><span className="sid">{r?.sid ?? '—'}</span>{title}</span>
               <span className="source-sub">{domain(item.source.url)} · {item.included && r ? formatTokens(r.tokens) : 'excluded'}{item.mode !== 'full' ? ` · ${modeLabel(item.mode)}` : ''}</span>
               {dup && <span className="flag">Duplicate of {sid(dup) ?? 'an excluded source'}</span>}
+              {like && <span className="flag">{like.contained ? 'Mostly contained in' : `${Math.round(like.similarity * 100)}% similar to`} {sid(like.of) ?? 'an excluded source'}</span>}
               {r?.empty && <span className="flag">No passages selected</span>}
             </button>
             <span className="row-actions">
@@ -326,7 +371,7 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
     </section>
 
     <div className="main-col">
-      {current && <SourceDetail key={current.id} item={current} report={reports.get(current.id)} duplicateOf={report.duplicates.get(current.id)} sid={sid}
+      {current && <SourceDetail key={current.id} item={current} report={reports.get(current.id)} duplicateOf={report.duplicates.get(current.id)} similar={report.similar.get(current.id)} sid={sid}
         optimizeOn={ws.optimize.enabled} onChange={change => setSource(current.id, change)} onRemove={() => remove(current.id)} />}
 
       <section className="panel config" aria-labelledby="config-title">
@@ -339,7 +384,7 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
           <label><input type="checkbox" checked={ws.includeHighlights && highlightCount > 0} disabled={!highlightCount} onChange={e => update({ includeHighlights: e.target.checked })} /> Include highlights ({highlightCount})</label>
           <label><input type="checkbox" checked={ws.includeNotes && noteCount > 0} disabled={!noteCount} onChange={e => update({ includeNotes: e.target.checked })} /> Include notes ({noteCount})</label>
         </div>
-        <Budget key={generation} value={ws.budget} onChange={budget => update({ budget })} />
+        <Budget key={`budget-${generation}`} value={ws.budget} onChange={budget => update({ budget })} />
         <fieldset className="optimize">
           <legend>Optimisation</legend>
           <label className="check"><input type="checkbox" checked={ws.optimize.enabled} onChange={e => update({ optimize: { ...ws.optimize, enabled: e.target.checked } })} /> Optimise content {report.savedTokens > 0 && <span className="muted">({ws.optimize.enabled ? 'saves' : 'would save'} {formatTokens(report.savedTokens)})</span>}</label>
@@ -350,10 +395,11 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
           </div>
           <p className="muted small">Headings, code blocks and tables are never changed. Each source lists exactly what is removed.</p>
         </fieldset>
+        <Redaction key={`redaction-${generation}`} ws={ws} report={report} onChange={redact => update({ redact })} />
       </section>
 
       <section className="panel preview" aria-labelledby="preview-title">
-        <div className="panel-head"><h2 id="preview-title">Export preview</h2><span className="muted">{formatNumber(report.output.length)} characters · {formatTokens(report.tokens)}</span></div>
+        <div className="panel-head"><h2 id="preview-title">Export preview</h2><span className="muted">{EXPORT_FORMATS.find(f => f.id === ws.format)!.label} · {formatNumber(report.output.length)} characters · {formatTokens(report.tokens)}</span></div>
         {report.output ? <pre tabIndex={0} aria-label="Exact text that will be copied">{report.output}</pre> : <p className="muted">Include at least one source to build an export.</p>}
       </section>
     </div>
@@ -363,9 +409,13 @@ export function Builder({ settings, prompts, articles, say, templateId, setTempl
       onExclude={id => setSource(id, () => ({ included: false }))}
       onOptimize={() => update({ optimize: { ...ws.optimize, enabled: true } })}
       actions={<>
+        <label className="field format-field" htmlFor="export-format"><span>Export format</span>
+          <select id="export-format" value={ws.format} onChange={e => update({ format: e.target.value as ExportFormat })}>
+            {EXPORT_FORMATS.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select></label>
         <div className="actions">
           <button type="button" className="primary" disabled={!report.output} onClick={() => void copy(false)}>Copy context</button>
-          <button type="button" disabled={!report.output} onClick={download}>Download Markdown</button>
+          <button type="button" disabled={!report.output} onClick={download}>Download {EXPORT_FORMATS.find(f => f.id === ws.format)!.label}</button>
           <button type="button" onClick={() => void showPackages('save-package')}>Save package</button>
         </div>
         {loaded && <p className="muted small">Opened from the package “{clip(loaded.name, 60)}”.</p>}
@@ -412,6 +462,7 @@ function Summary({ report, ws, sources, onMode, onExclude, onOptimize, actions }
   const pct = budget ? Math.round(budget.used * 100) : 0;
   const partial = report.included.filter(r => r.mode !== 'full');
   const dupes = [...report.duplicates].map(([id, of]) => ({ item: sources.find(s => s.id === id)!, of: sources.find(s => s.id === of)! })).filter(d => d.item && d.of);
+  const similar = [...report.similar].map(([id, s]) => ({ item: sources.find(x => x.id === id)!, of: sources.find(x => x.id === s.of)!, s })).filter(d => d.item && d.of);
   const sidOf = (id: string) => report.included.find(r => r.id === id)?.sid;
   return <aside className="panel summary-panel" aria-labelledby="summary-title">
     <h2 id="summary-title">Context summary</h2>
@@ -444,14 +495,16 @@ function Summary({ report, ws, sources, onMode, onExclude, onOptimize, actions }
       {partial.map(r => <li key={r.id}><span className="sid">{r.sid}</span>{r.mode === 'excerpts' ? `${r.picked} of ${r.passages} passages` : r.mode === 'sections' ? `${r.sections?.chosen ?? 0} of ${r.sections?.total ?? 0} sections` : modeLabel(r.mode).toLocaleLowerCase()}{r.empty ? ' — nothing selected' : ''}</li>)}
       {report.removedCount > 0 && <li>Optimisation removed {report.removedCount} repeated or boilerplate paragraph{report.removedCount === 1 ? '' : 's'}.</li>}
       {dupes.map(d => <li key={d.item.id} className="warn-item">“{clip(d.item.source.title, 40)}” duplicates {sidOf(d.of.id) ?? `“${clip(d.of.source.title, 40)}”`}.</li>)}
-      {!report.excluded.length && !partial.length && !report.removedCount && !dupes.length && <li className="muted">Nothing. Every included source is complete.</li>}
+      {similar.map(d => <li key={d.item.id} className="warn-item">“{clip(d.item.source.title, 40)}” {d.s.contained ? 'is mostly contained in' : `is ${Math.round(d.s.similarity * 100)}% similar to`} {sidOf(d.of.id) ?? `“${clip(d.of.source.title, 40)}”`}.</li>)}
+      {report.redaction && report.redaction.total > 0 && <li>Redacted {report.redaction.total} item{report.redaction.total === 1 ? '' : 's'} ({Object.entries(report.redaction.byTag).map(([tag, n]) => `${n} ${tag.toLocaleLowerCase()}`).join(', ')}).</li>}
+      {!report.excluded.length && !partial.length && !report.removedCount && !dupes.length && !similar.length && !report.redaction?.total && <li className="muted">Nothing. Every included source is complete.</li>}
     </ul>
     <p className="muted small">Content is never shortened automatically. {TOKEN_ESTIMATE_NOTE}</p>
     {actions}
   </aside>;
 }
 
-function SourceDetail({ item, report, duplicateOf, sid, optimizeOn, onChange, onRemove }: { item: WorkspaceSource; report?: SourceReport; duplicateOf?: string; sid: (id: string) => string | undefined; optimizeOn: boolean; onChange: (change: (item: WorkspaceSource) => Partial<WorkspaceSource>) => void; onRemove: () => void }) {
+function SourceDetail({ item, report, duplicateOf, similar, sid, optimizeOn, onChange, onRemove }: { item: WorkspaceSource; report?: SourceReport; duplicateOf?: string; similar?: Similarity; sid: (id: string) => string | undefined; optimizeOn: boolean; onChange: (change: (item: WorkspaceSource) => Partial<WorkspaceSource>) => void; onRemove: () => void }) {
   const { source } = item;
   const edit = (change: Partial<ContextSource>) => onChange(current => ({
     source: { ...current.source, ...change },
@@ -470,8 +523,9 @@ function SourceDetail({ item, report, duplicateOf, sid, optimizeOn, onChange, on
       <button type="button" className="link" disabled={!item.original} onClick={reset}>Reset edits</button>
     </div>
     {duplicateOf && <p className="warning">This source has the same address or text as {sid(duplicateOf) ?? 'an excluded source'}. <button type="button" className="link" onClick={onRemove}>Remove it</button></p>}
+    {similar && <p className="warning">{similar.contained ? `Most of this text also appears in ${sid(similar.of) ?? 'an excluded source'}.` : `About ${Math.round(similar.similarity * 100)}% of this text matches ${sid(similar.of) ?? 'an excluded source'}.`} Keeping both adds repeated content. <button type="button" className="link" onClick={onRemove}>Remove it</button></p>}
     <label className="field"><span>Title</span><input value={source.title} maxLength={500} onChange={e => edit({ title: e.target.value })} /></label>
-    <p className="meta"><a href={source.url} target="_blank" rel="noopener noreferrer">{domain(source.url)}</a> · captured {formatDate(source.captured)} · {formatNumber(words)} words · {formatTokens(tokens)} in full</p>
+    <p className="meta">{isLocalFile(source.url) ? <span>Local file “{localFileName(source.url)}”</span> : <a href={source.url} target="_blank" rel="noopener noreferrer">{domain(source.url)}</a>} · captured {formatDate(source.captured)} · {formatNumber(words)} words · {formatTokens(tokens)} in full</p>
     <div className="grid2">
       <label className="field"><span>Author</span><input value={source.author} maxLength={500} placeholder="Not stated" onChange={e => edit({ author: e.target.value })} /></label>
       <label className="field"><span>Publication date</span><input value={source.published} maxLength={100} placeholder="Not stated" onChange={e => edit({ published: e.target.value })} /></label>
@@ -529,3 +583,25 @@ const Picker = memo(function Picker({ content, mode, selected, onSelect }: { con
     </ul>
   </div>;
 });
+
+// Pattern and manual redaction for the export only; saved articles never change.
+function Redaction({ ws, report, onChange }: { ws: Workspace; report: PackageReport; onChange: (redact: Workspace['redact']) => void }) {
+  const [terms, setTerms] = useState(ws.redact.terms.join('\n'));
+  const r = ws.redact;
+  const toggle = (id: RedactPattern, on: boolean) => onChange({ ...r, patterns: on ? [...r.patterns, id] : r.patterns.filter(p => p !== id) });
+  const summary = report.redaction;
+  return <fieldset className="optimize redaction">
+    <legend>Redaction</legend>
+    <label className="check"><input type="checkbox" checked={r.enabled} onChange={e => onChange({ ...r, enabled: e.target.checked })} /> Redact sensitive information {summary && <span className="muted">({summary.total} item{summary.total === 1 ? '' : 's'} redacted)</span>}</label>
+    <div className="sub-checks">
+      {REDACT_PATTERNS.map(p => <label key={p.id}><input type="checkbox" disabled={!r.enabled} checked={r.patterns.includes(p.id)} onChange={e => toggle(p.id, e.target.checked)} /> {p.label}</label>)}
+    </div>
+    <label className="field"><span>Always redact these words or phrases (one per line)</span>
+      <textarea rows={3} value={terms} disabled={!r.enabled} spellCheck={false} placeholder={'Client name\nProject codename'} onChange={e => { setTerms(e.target.value); onChange({ ...r, terms: parseTerms(e.target.value) }); }} /></label>
+    {summary && summary.items.length > 0 && <details className="removed">
+      <summary>Show what is redacted ({summary.items.length} distinct value{summary.items.length === 1 ? '' : 's'})</summary>
+      <ul>{summary.items.map(item => <li key={item.placeholder}><span className="tag">{item.placeholder}</span> {clip(item.original, 120)}</li>)}</ul>
+    </details>}
+    <p className="muted small">Each value is replaced with a numbered placeholder such as [EMAIL 1] in the copy, download and preview. Saved articles are not changed. Patterns can miss or over-match, so check the preview before sharing. Words listed here stay in this browser and are not saved in packages or backups.</p>
+  </fieldset>;
+}

@@ -61,12 +61,27 @@ export function sourceFromArticle(article: Article, options: { captured?: number
   };
 }
 
+// Local files (PDFs added from this computer) have no web address; only their name is shown.
+export const isLocalFile = (url: string) => url.startsWith('file:');
+export const localFileName = (url: string) => { try { return decodeURIComponent(new URL(url).pathname.replace(/^\/+/, '')); } catch { return url; } };
+export const sourceAddress = (url: string) => isLocalFile(url) ? `local file “${line(localFileName(url))}”` : `<${url.replace(/[<>\s]/g, encodeURIComponent)}>`;
+
+// Which parts of a source an export contains, for every export format.
+export function includedParts(source: ContextSource, request: Pick<ContextRequest, 'includeHighlights' | 'includeNotes'>) {
+  const mode = source.mode ?? 'full';
+  return {
+    content: mode === 'full' || mode === 'excerpts' || mode === 'sections',
+    highlights: (mode === 'highlights' || (mode !== 'metadata' && request.includeHighlights)) && source.highlights.length > 0,
+    notes: (mode === 'highlights' || (mode !== 'metadata' && request.includeNotes)) && source.notes.trim().length > 0,
+  };
+}
+
 export function sourceBlock(source: ContextSource, index: number, request: Pick<ContextRequest, 'includeHighlights' | 'includeNotes'>): string {
   const id = `S${index + 1}`;
   const mode = source.mode ?? 'full';
   const parts = [`### [${id}] ${line(source.title) || 'Untitled source'}`];
   const meta = [
-    `- Source URL: <${source.url.replace(/[<>\s]/g, encodeURIComponent)}>`,
+    isLocalFile(source.url) ? `- Source: ${sourceAddress(source.url)}` : `- Source URL: ${sourceAddress(source.url)}`,
     `- Author: ${line(source.author) || 'Not stated'}`,
     `- Publication date: ${formatDate(source.published) || 'Not stated'}`,
     `- Capture date: ${formatDate(source.captured)}`,
@@ -82,16 +97,15 @@ export function sourceBlock(source: ContextSource, index: number, request: Pick<
   if (mode === 'full' || mode === 'excerpts' || mode === 'sections') {
     parts.push(`#### ${heading}\n\n<source id="${id}">\n${escapeBoundaries(source.content.trim()) || empty}\n</source>`);
   }
-  const includeHighlights = mode === 'highlights' || (mode !== 'metadata' && request.includeHighlights);
-  const includeNotes = mode === 'highlights' || (mode !== 'metadata' && request.includeNotes);
-  if (includeHighlights && source.highlights.length) {
+  const included = includedParts(source, request);
+  if (included.highlights) {
     const items = source.highlights.map(h => {
       const quote = escapeBoundaries(h.quote.trim()).split(/\r?\n/).map(l => `> ${l}`).join('\n');
       return h.note.trim() ? `${quote}\n\nNote: ${escapeBoundaries(h.note.trim())}` : quote;
     });
     parts.push(`#### User highlights\n\n<highlights source="${id}">\n${items.join('\n\n')}\n</highlights>`);
   }
-  if (includeNotes && source.notes.trim()) {
+  if (included.notes) {
     parts.push(`#### User notes\n\n<notes source="${id}">\n${escapeBoundaries(source.notes.trim())}\n</notes>`);
   }
   return parts.join('\n\n');
@@ -106,6 +120,6 @@ export function buildContext(request: ContextRequest): string {
   parts.push(`## Instructions for AI\n\n<instructions>\n${[...task, `Rules for using the sources:\n${SOURCE_RULES.map(rule => `- ${rule}`).join('\n')}`].join('\n\n')}\n</instructions>`);
   parts.push('## Sources');
   request.sources.forEach((source, index) => parts.push(sourceBlock(source, index, request)));
-  parts.push(`## Source index\n\n${request.sources.map((s, i) => `- [S${i + 1}] ${line(s.title) || 'Untitled source'}: <${s.url.replace(/[<>\s]/g, encodeURIComponent)}>`).join('\n')}`);
+  parts.push(`## Source index\n\n${request.sources.map((s, i) => `- [S${i + 1}] ${line(s.title) || 'Untitled source'}: ${sourceAddress(s.url)}`).join('\n')}`);
   return parts.join('\n\n') + '\n';
 }

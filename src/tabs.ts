@@ -1,4 +1,6 @@
+import type { ContextSource } from './context';
 import { normalizeUrl, validateArticle, type Article } from './model';
+import { fetchPdf, pdfToSource } from './pdf';
 
 const RESTRICTED = 'This page cannot be read by extensions. Open an ordinary website article instead.';
 
@@ -46,10 +48,11 @@ export function tabEligibility(url: string | undefined, discarded = false): stri
   if (!['http:', 'https:'].includes(parsed.protocol)) return 'Browser and extension pages cannot be read.';
   if (STORE_HOSTS.test(parsed.hostname) || (parsed.hostname === 'chrome.google.com' && parsed.pathname.startsWith('/webstore'))) return 'Extension stores cannot be read.';
   if (parsed.username || parsed.password) return 'Addresses with sign-in details are not supported.';
-  if (/\.pdf$/i.test(parsed.pathname)) return 'PDF files are not supported yet.';
   if (discarded) return 'Unloaded to save memory. Open the tab, then refresh this list.';
   return '';
 }
+
+export const isPdfUrl = (url: string) => { try { return /\.pdf$/i.test(new URL(url).pathname); } catch { return false; } };
 
 export const sitePattern = (url: string) => { const u = new URL(url); return `${u.protocol}//${u.hostname}/*`; };
 export const tabDomain = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -93,13 +96,21 @@ export async function alreadyGranted(patterns: string[]): Promise<Set<string>> {
   return granted;
 }
 
-export async function collectTab(tabId: number): Promise<Article> {
+export type Collected = { kind: 'article'; article: Article } | { kind: 'pdf'; source: ContextSource };
+
+export async function collectTab(tabId: number): Promise<Collected> {
   let tab: chrome.tabs.Tab;
   try { tab = await chrome.tabs.get(tabId); } catch { throw new Error('This tab has been closed.'); }
   const reason = tabEligibility(tab.url, tab.discarded);
   if (reason) throw new Error(reason);
   if (!await chrome.permissions.contains({ origins: [sitePattern(tab.url!)] })) throw new Error('Site access was not granted. Choose Retry to allow it.');
-  return extractTab(tab);
+  // A PDF is downloaded again without cookies and read with pdf.js; web pages use the extractor.
+  if (isPdfUrl(tab.url!)) {
+    const url = normalizeUrl(tab.url!);
+    const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'document.pdf');
+    return { kind: 'pdf', source: await pdfToSource(await fetchPdf(url), { url, name }) };
+  }
+  return { kind: 'article', article: await extractTab(tab) };
 }
 
 // Runs at most `limit` jobs at once so many large tabs do not exhaust memory.

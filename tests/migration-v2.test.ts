@@ -30,6 +30,6 @@ describe('upgrade from the version 2 database', () => {
     expect((await getSettings()).preferredPlatform).toBe('claude');
     expect((await getWorkspace(emptyWorkspace({ promptId: 'none', includeHighlights: true, includeNotes: true }))).objective).toBe('Kept objective');
     const version = await new Promise<number>(resolve => { const r = indexedDB.open('local-reader'); r.onsuccess = () => { resolve(r.result.version); r.result.close(); }; });
-    expect(version).toBe(3);
+    expect(version).toBe(4);
   });
 });
