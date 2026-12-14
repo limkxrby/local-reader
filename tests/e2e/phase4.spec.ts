@@ -198,12 +198,14 @@ test('switches export formats, redacts before copying and downloading, and keeps
     // JSON and XML previews parse, and the copy and download are exactly the preview.
     const format = builder.getByLabel('Export format');
     await format.selectOption('json');
+    await expect(preview(builder)).toHaveText(/^\s*\{/);
     const json = JSON.parse((await preview(builder).textContent())!);
     expect(json.sources[0]).toMatchObject({ id: 'S1', title: 'Customer interview', url: 'https://example.com/interview' });
     expect(json.sources[0].content).toContain('```\nexport API_KEY=');
     expect(json.objective).toContain('Project Falcon');
     await builder.locator('.preview').screenshot({ path: join(shots, 'export-json.png') });
     await format.selectOption('xml');
+    await expect(preview(builder)).toHaveText(/^\s*</);
     const xml = (await preview(builder).textContent())!;
     const parsed = await builder.evaluate(text => { const d = new DOMParser().parseFromString(text, 'application/xml'); return { error: !!d.querySelector('parsererror'), id: d.querySelector('document')?.getAttribute('id'), content: d.querySelector('document_content')?.textContent }; }, xml);
     expect(parsed).toMatchObject({ error: false, id: 'S1' });
@@ -229,6 +231,8 @@ test('switches export formats, redacts before copying and downloading, and keeps
     await builder.bringToFront();
     for (const kind of ['json', 'xml', 'markdown'] as const) {
       await format.selectOption(kind);
+      // Wait for the preview to render the chosen format before comparing bytes.
+      await expect(preview(builder)).toHaveText(kind === 'json' ? /^\s*\{/ : kind === 'xml' ? /^\s*</ : /^\s*#/);
       const shown = (await preview(builder).textContent())!;
       const [download] = await Promise.all([builder.waitForEvent('download'), builder.getByRole('button', { name: /^Download (Markdown|JSON|XML)$/ }).click()]);
       expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${kind === 'markdown' ? 'md' : kind}$`));

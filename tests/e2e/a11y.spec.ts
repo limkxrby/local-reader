@@ -126,7 +126,8 @@ test('extension pages meet basic accessibility checks in light and dark mode', a
       await audit(builder, `dialog ${opener}`, 'light', findings);
       await builder.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
-      if (!await button.evaluate(b => b === document.activeElement)) findings.push({ page: `dialog ${opener}`, scheme: 'light', kind: 'focus not returned', detail: '' });
+      // Modal restores focus in a task after unmount.
+      await expect(button, `dialog ${opener} should return focus`).toBeFocused();
     }
 
     // Narrow windows. (Chrome desktop windows cannot be narrower than about 500px; at 320px the
