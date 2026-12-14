@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Local Reader: Web to AI Context",
-  "version": "2.0.0",
+  "name": "Local Reader",
+  "version": "2.1.0",
   "minimum_chrome_version": "120",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
-  "description": "Turn web pages, docs and PDFs into clean, source-cited context for AI. Research library and token budgets, all on your device.",
+  "description": "Save and read articles offline in Classic Mode or organize sources and build AI context in AI Research Mode. Both are free.",
   "permissions": ["activeTab", "scripting", "contextMenus"],
   "optional_permissions": ["tabs"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],

@@ -27,6 +27,13 @@ const failure = (error: unknown, fallback: string) => {
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   if (!message || typeof message !== 'object' || !('type' in message)) return;
   if (sender.id !== chrome.runtime.id) return;
+  if (message.type === 'mode-menu' && 'classic' in message && typeof message.classic === 'boolean') {
+    chrome.contextMenus.update('context', { visible: !message.classic }, () => {
+      // The menu may still be registering just after installation.
+      sendResponse(!chrome.runtime.lastError);
+    });
+    return true;
+  }
   if (message.type !== 'capture-active-tab' && message.type !== 'extract-active-tab') return;
   const save = message.type === 'capture-active-tab';
   void (async () => {

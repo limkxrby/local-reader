@@ -96,3 +96,8 @@ legend{font-size:12px;font-weight:550;color:var(--muted);margin-bottom:6px;paddi
 .package-text{display:grid;min-width:0}
 
 @media (max-width:640px){.top{gap:10px;padding:0 12px;overflow-x:auto}.local{display:none}.grid2{grid-template-columns:1fr}}
+.mode-switch{width:auto;flex:none;font-size:13px;font-weight:550;color:var(--accent);background:var(--surface)}
+.top .local{margin-left:auto}
+.article-details summary{color:var(--muted);font-size:13px;cursor:pointer}
+@media(max-width:960px){.top{gap:10px;overflow-x:auto}.top .local{display:none}.top nav,.top .brand{flex-shrink:0}}
+@media(max-width:480px){.top .brand span{display:none}}

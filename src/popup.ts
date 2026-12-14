@@ -1,3 +1,4 @@
+import { isClassic, observeMode, setClassic } from './mode';
 import { copyText, quickContext } from './ai';
 import { htmlToMarkdown } from './markdown';
 import { normalizeUrl, validateArticle, type Article } from './model';
@@ -155,7 +156,7 @@ $('#builder').addEventListener('click', () => open('context.html'));
 $('#prompts').addEventListener('click', () => open('context.html#prompts'));
 
 async function initialize() {
-  const settings = await getSettings().catch(() => null);
+  const settings = isClassic() ? null : await getSettings().catch(() => null);
   customName = settings?.customPlatformName ?? '';
   customUrl = settings?.customPlatformUrl ?? '';
   renderPlatforms(settings?.preferredPlatform ?? 'chatgpt');
@@ -167,12 +168,22 @@ async function initialize() {
     save.disabled = false;
   } catch {
     pageTitle.textContent = 'No article on this page';
-    say('Open a regular website tab to copy or save a page.');
+    say(isClassic() ? 'Open a regular website tab to save a page.' : 'Open a regular website tab to copy or save a page.');
     pageSection.setAttribute('aria-busy', 'false');
   }
   try { await renderRecent(); }
   catch { say('Your library could not be opened. Try again.', 'error'); save.disabled = true; }
-  if (currentUrl) await extract();
+  if (currentUrl && isClassic()) {
+    pageTitle.textContent = saved?.title || tab?.title || 'This page';
+    say(saved?.text ? 'Saved for offline reading.' : 'Save a copy for offline reading.');
+    pageSection.setAttribute('aria-busy', 'false');
+  } else if (currentUrl) await extract();
 }
 
+const mode = $<HTMLSelectElement>('#mode');
+mode.value = isClassic() ? 'classic' : 'research';
+document.body.classList.toggle('classic', isClassic());
+save.classList.toggle('primary', isClassic());
+mode.onchange = () => setClassic(mode.value === 'classic');
+observeMode(() => location.reload());
 void initialize();

@@ -1,3 +1,4 @@
+import { useClassic } from './ModeSwitch';
 import { useEffect, useRef, useState } from 'react';
 import type { Article, Annotation } from './model';
 import { sanitizeContent } from './sanitize';
@@ -15,6 +16,7 @@ function HighlightNote({ highlight, save, remove, matched }: { highlight: Annota
 }
 
 export function Reader({ article, refresh, message, collections }: { article: Article; refresh: () => Promise<void>; message: (text: string) => void; collections: Collection[] }) {
+  const classic = useClassic();
   const root = useRef<HTMLDivElement>(null);
   const [title, setTitle] = useState(article.title);
   const [tags, setTags] = useState(article.tags.join(', '));
@@ -42,16 +44,19 @@ export function Reader({ article, refresh, message, collections }: { article: Ar
   return <fieldset className="reader-editor" disabled={saving} aria-busy={saving}>
     <div className="reader-actions">
       <button onClick={() => { downloadMarkdown(articleMarkdown(article), 'local-reader-article.md'); message('Markdown download started with saved notes, highlights, and source link.'); }}>Export Markdown</button>
-      <button onClick={() => { void quickContext(article).then(async ({ text, tokens }) => { await copyText(text); message(`Copied for AI (${formatTokens(tokens)}, estimate). Paste it into your AI assistant.`); }).catch(e => message(e instanceof Error ? e.message : 'Could not copy. Export Markdown instead.')); }}>Copy for AI</button>
-      <a className="button-link" href={`context.html?article=${encodeURIComponent(article.url)}`}>Open in Context Builder</a>
+      {!classic && <button onClick={() => { void quickContext(article).then(async ({ text, tokens }) => { await copyText(text); message(`Copied for AI (${formatTokens(tokens)}, estimate). Paste it into your AI assistant.`); }).catch(e => message(e instanceof Error ? e.message : 'Could not copy. Export Markdown instead.')); }}>Copy for AI</button>}
+      {!classic && <a className="button-link" href={`context.html?article=${encodeURIComponent(article.url)}`}>Open in Context Builder</a>}
       <button onClick={() => void change(a => ({ ...a, favorite: !a.favorite }))}>{article.favorite ? '★ Unfavorite' : '☆ Favorite'}</button>
       <button onClick={() => void change(a => ({ ...a, state: a.state === 'read' ? 'unread' : 'read' }))}>{article.state === 'read' ? 'Mark unread' : 'Mark read'}</button>
       <button onClick={() => void change(a => ({ ...a, state: a.state === 'archived' ? 'unread' : 'archived' }))}>{article.state === 'archived' ? 'Unarchive' : 'Archive'}</button>
       <button onClick={() => void change(a => ({ ...a, deleted: !a.deleted }))}>{article.deleted ? 'Restore from trash' : 'Move to trash'}</button>
     </div>
+    <details open={!classic} className="article-details">
+      <summary>Edit title and tags</summary>
     <form className="tag-editor title-editor" onSubmit={e => { e.preventDefault(); const clean = title.trim(); if (clean) void change(a => ({ ...a, title: clean })); }}><label>Title<input aria-label="Article title" value={title} onChange={e => setTitle(e.target.value)} maxLength={500} required /></label><button>Save title</button></form>
     <form className="tag-editor" onSubmit={e => { e.preventDefault(); void change(a => ({ ...a, tags: tags.split(',').map(s => s.trim()).filter(Boolean) })); }}><label>Tags, separated by commas<input value={tags} onChange={e => setTags(e.target.value)} maxLength={5000} /></label><button>Save tags</button></form>
-    <Membership url={article.url} collections={collections} refresh={refresh} message={message} />
+    </details>
+    {!classic && <Membership url={article.url} collections={collections} refresh={refresh} message={message} />}
     {article.text ? <>
       <p className="reader-hint">Select text in the article, then save a highlight. Keyboard selection works too.</p>
       <div ref={root} className="reader-content" tabIndex={0} aria-label="Article text" onMouseUp={() => root.current && setSelection(captureSelection(root.current))} onKeyUp={() => root.current && setSelection(captureSelection(root.current))} />

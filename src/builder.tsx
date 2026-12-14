@@ -1,3 +1,4 @@
+import { ModeSwitch, useClassic } from './ModeSwitch';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Article } from './model';
@@ -173,4 +174,15 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+function ModeGate() {
+  const classic = useClassic();
+  const [opened, setOpened] = useState(!classic);
+  useEffect(() => { if (!classic) setOpened(true); }, [classic]);
+  return <>
+    {classic && <main><h1>Classic Mode</h1><p>Switch to AI Research Mode to use the research tools.</p>
+      <ModeSwitch /> <a href="library.html">Open library</a></main>}
+    {opened && <div hidden={classic}><App /></div>}
+  </>;
+}
+
+createRoot(document.getElementById('root')!).render(<ModeGate />);

@@ -3,6 +3,9 @@
 *{box-sizing:border-box}
 body{width:360px;margin:0;background:var(--bg);font:inherit}
 main{padding:14px 16px 12px}
+#mode{width:100%;margin-bottom:12px}
+.classic :is(#copy,.row:not(.two),#preview,#collect,#builder,#prompts,.footnote){display:none}
+.classic #library{width:100%;margin:0;border:1px solid var(--border-strong);min-height:36px}
 header{display:flex;align-items:center;gap:9px;margin-bottom:14px}
 header img{border-radius:7px}
 header strong{font-size:14px;font-weight:650;flex:1}
