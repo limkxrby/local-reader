@@ -1,3 +1,4 @@
+import { ModeSwitch, useClassic } from './ModeSwitch';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getSettings, importBookmarks, listArticles, listCollections, listPackages, listPrompts, listResponses, restoreBackup } from './storage';
@@ -22,12 +23,14 @@ type Route = { article: string; collection: string; creating: boolean; responses
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function App() {
+  const classic = useClassic();
   const params = new URLSearchParams(location.search);
   const [articles, setArticles] = useState<Article[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [packages, setPackages] = useState<ContextPackage[]>([]);
   const [responses, setResponses] = useState<AiResponse[]>([]);
-  const [route, setRoute] = useState<Route>({ article: params.get('article') || '', collection: params.get('collection') || '', creating: false, responses: params.has('responses'), response: params.get('response') || '' });
+  const [requested, setRoute] = useState<Route>({ article: params.get('article') || '', collection: params.get('collection') || '', creating: false, responses: params.has('responses'), response: params.get('response') || '' });
+  const route = classic ? { ...requested, collection: '', creating: false, responses: false, response: '' } : requested;
   const [query, setQuery] = useState('');
   const [message, setMessage] = useState(params.get('error') || '');
   const [loading, setLoading] = useState(true);
@@ -43,7 +46,7 @@ function App() {
   const active = articles.find(article => article.url === route.article);
   const collection = collections.find(c => c.id === route.collection);
   const response = responses.find(r => r.id === route.response);
-  const tokens = useMemo(() => new Map(articles.map(a => [a.url, a.text ? estimateTokens(a.text) : 0])), [articles]);
+  const tokens = useMemo(() => classic ? new Map<string, number>() : new Map(articles.map(a => [a.url, a.text ? estimateTokens(a.text) : 0])), [articles, classic]);
   const live = articles.filter(a => !a.deleted);
   const filtered = useMemo(() => {
     const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -167,35 +170,38 @@ function App() {
   return <>
     <header className="top">
       <a className="brand" href="library.html" onClick={e => { e.preventDefault(); setView('all'); navigate({}); }}><img src="icons/icon-32.png" alt="" width="24" height="24" /><span>Local Reader</span></a>
-      <nav aria-label="Sections">
+      <ModeSwitch />
+      {!classic && <nav aria-label="Sections">
         <a href="context.html">Context Builder</a>
         <a href="context.html#prompts">Prompt library</a>
         <a href="context.html#settings">Settings</a>
         <a href="library.html" aria-current="page">Library</a>
-      </nav>
+      </nav>}
       <span className="local" title="Stored on this device. Nothing is uploaded."><span aria-hidden="true" />Stored locally</span>
     </header>
-    <div className="library-layout">
+    <div className={classic ? 'library-layout classic' : 'library-layout'}>
       <aside className="sidebar">
         <nav aria-label="Library">
           <ul className="nav-list">
             <li><button className="navitem" aria-current={onLibraryHome && view !== 'trash' ? 'page' : undefined} onClick={() => { setView('all'); navigate({}); }}><span className="nav-name">All articles</span><span className="nav-count">{live.length}</span></button></li>
-            <li><button className="navitem" aria-current={route.responses ? 'page' : undefined} onClick={() => navigate({ responses: true })}><span className="nav-name">AI responses</span><span className="nav-count">{responses.length}</span></button></li>
+            {!classic && <li><button className="navitem" aria-current={route.responses ? 'page' : undefined} onClick={() => navigate({ responses: true })}><span className="nav-name">AI responses</span><span className="nav-count">{responses.length}</span></button></li>}
             <li><button className="navitem" aria-current={onLibraryHome && view === 'trash' ? 'page' : undefined} onClick={() => { setView('trash'); navigate({}); }}><span className="nav-name">Trash</span><span className="nav-count">{articles.length - live.length}</span></button></li>
           </ul>
+          {!classic && <>
           <div className="nav-heading"><h2>Collections</h2><button className="icon" aria-label="New collection" onClick={() => navigate({ creating: true })}>+</button></div>
           {activeCollections.length ? <ul className="nav-list">{activeCollections.map(collectionButton)}</ul> : <p className="nav-empty">Group articles by project. <button className="link" onClick={() => navigate({ creating: true })}>Create one</button></p>}
           {archivedCollections.length > 0 && <details className="archived"><summary>Archived ({archivedCollections.length})</summary><ul className="nav-list">{archivedCollections.map(collectionButton)}</ul></details>}
+          </>}
         </nav>
         <div className="sidebar-bottom">
           <h2>Your data</h2>
           <button disabled={busy || loading} onClick={() => void exportLibrary()}>Export backup</button>
           <button disabled={busy || loading || !filtered.length} onClick={() => { downloadMarkdown(filtered.map(articleMarkdown).join('\n---\n\n'), 'local-reader-research.md'); setMessage(`Markdown download started for ${filtered.length} articles in the current view.`); }}>Export current view as Markdown</button>
-          <button disabled={busy || loading || !filtered.length} onClick={() => exportObsidian(view === 'trash' ? 'Local Reader trash' : 'Local Reader', filtered)}>Export current view for Obsidian</button>
+          {!classic && <button disabled={busy || loading || !filtered.length} onClick={() => exportObsidian(view === 'trash' ? 'Local Reader trash' : 'Local Reader', filtered)}>Export current view for Obsidian</button>}
           <button disabled={busy || loading} onClick={() => upload.current?.click()}>Restore backup</button>
           <button disabled={busy || loading} onClick={() => pocketUpload.current?.click()}>Import Pocket CSV</button>
           <button disabled={busy || loading} onClick={() => omnivoreUpload.current?.click()}>Import Omnivore folder</button>
-          <small>Extract the Omnivore ZIP first, then choose its folder. Backups include articles, notes, highlights, trash, prompts, collections, context packages and AI responses.</small>
+          <small>Extract the Omnivore ZIP first, then choose its folder. Backups include all saved data from both modes, including trash.</small>
           <a className="privacy-link" href="privacy.html">Privacy &amp; data</a>
           <input ref={omnivoreUpload} className="visually-hidden" type="file" multiple aria-label="Choose Omnivore export folder" onChange={e => void previewOmnivore(e.target.files)} />
           <input ref={upload} className="visually-hidden" type="file" accept=".json,application/json" aria-label="Restore backup file" onChange={event => void restore(event.target.files?.[0])} />
@@ -226,10 +232,10 @@ function App() {
           <article className="reader">
             <p className="eyebrow">{new URL(active.url).hostname} · {active.text ? 'Saved for offline reading' : 'Imported bookmark'}</p>
             <h1>{active.title}</h1>
-            <p className="byline">{active.byline || (active.source === 'pocket' ? 'Imported Pocket bookmark' : 'Saved article')}{active.text ? ` · ${Math.max(1, Math.ceil(active.text.split(/\s+/).length / 220))} min read · ${formatTokens(tokens.get(active.url) ?? 0)} (estimate)` : ''}</p>
+            <p className="byline">{active.byline || (active.source === 'pocket' ? 'Imported Pocket bookmark' : 'Saved article')}{active.text ? ` · ${Math.max(1, Math.ceil(active.text.split(/\s+/).length / 220))} min read${classic ? '' : ` · ${formatTokens(tokens.get(active.url) ?? 0)} (estimate)`}` : ''}</p>
             <Reader key={active.url} article={active} refresh={refresh} message={setMessage} collections={collections} />
             <footer><a href={active.url} target="_blank" rel="noopener noreferrer">Visit original page ↗</a>
-              <button type="button" className="link" onClick={() => { downloadFile(obsidianNote(active, { collections: collectionsOf(active.url) }), `${obsidianFileName(active.title)}.md`, 'text/markdown;charset=utf-8'); setMessage('Obsidian note download started.'); }}>Export for Obsidian</button><p>{active.source === 'saved' ? 'Text-only copy' : `Imported from ${active.source}`} · saved {new Date(active.savedAt).toLocaleDateString()}</p></footer>
+              {!classic && <button type="button" className="link" onClick={() => { downloadFile(obsidianNote(active, { collections: collectionsOf(active.url) }), `${obsidianFileName(active.title)}.md`, 'text/markdown;charset=utf-8'); setMessage('Obsidian note download started.'); }}>Export for Obsidian</button>}<p>{active.source === 'saved' ? 'Text-only copy' : `Imported from ${active.source}`} · saved {new Date(active.savedAt).toLocaleDateString()}</p></footer>
           </article>
         </> : route.creating ? <NewCollection collections={collections} onCancel={() => navigate({})} onCreated={async c => { await refresh(); navigate({ collection: c.id }); setMessage(`Created “${c.name}”. Add articles to it.`); }} />
         : route.response ? (response ? <ResponseDetail key={response.id} response={response} collections={collections} packages={packages} refresh={refresh} message={setMessage} back={() => navigate({ responses: true })} openCollection={openCollection} />
@@ -244,9 +250,9 @@ function App() {
           <Downloads articles={live} refresh={refresh} />
           <div className="list-heading"><span>{query ? 'Search results' : view === 'trash' ? 'In trash' : 'Saved articles'}</span><span>{filtered.length} shown</span></div>
           {loading ? <p role="status">Opening your library…</p> : filtered.length ? <div className="article-list">{filtered.map(article => {
-            const inCollections = collections.filter(c => c.articleUrls.includes(article.url));
+            const inCollections = classic ? [] : collections.filter(c => c.articleUrls.includes(article.url));
             return <button className="article-card" key={article.url} onClick={() => openArticle(article.url)}>
-              <div><p className="source">{new URL(article.url).hostname.replace(/^www\./, '')}</p><h2>{article.title}</h2><p className="excerpt">{article.text ? article.text.slice(0, 180) : 'Imported link — offline text has not been saved yet.'}</p><p className="metadata">{article.text ? `${Math.max(1, Math.ceil(article.text.split(/\s+/).length / 220))} min read · ${formatTokens(tokens.get(article.url) ?? 0)}` : 'Bookmark'} <span>·</span> {new Date(article.savedAt).toLocaleDateString()} <span>·</span> {article.text ? 'Offline text' : 'Pocket import'}{article.tags.length ? ` · ${article.tags.slice(0, 3).join(', ')}` : ''}{article.annotations.length ? ` · ${plural(article.annotations.length, 'highlight')}` : ''}{inCollections.length ? ` · ${inCollections.map(c => c.name).slice(0, 2).join(', ')}` : ''}</p></div><span className="arrow" aria-hidden="true">→</span>
+              <div><p className="source">{new URL(article.url).hostname.replace(/^www\./, '')}</p><h2>{article.title}</h2><p className="excerpt">{article.text ? article.text.slice(0, 180) : 'Imported link — offline text has not been saved yet.'}</p><p className="metadata">{article.text ? `${Math.max(1, Math.ceil(article.text.split(/\s+/).length / 220))} min read${classic ? '' : ` · ${formatTokens(tokens.get(article.url) ?? 0)}`}` : 'Bookmark'} <span>·</span> {new Date(article.savedAt).toLocaleDateString()} <span>·</span> {article.text ? 'Offline text' : 'Pocket import'}{article.tags.length ? ` · ${article.tags.slice(0, 3).join(', ')}` : ''}{article.annotations.length ? ` · ${plural(article.annotations.length, 'highlight')}` : ''}{inCollections.length ? ` · ${inCollections.map(c => c.name).slice(0, 2).join(', ')}` : ''}</p></div><span className="arrow" aria-hidden="true">→</span>
             </button>;
           })}</div> : <div className="empty"><span className="empty-symbol" aria-hidden="true">▤</span><h2>{query ? 'No matching reads' : view === 'trash' ? 'Trash is empty' : 'Nothing saved yet'}</h2><p>{query ? 'Try another word from the title or article.' : 'Open an article, then click the Local Reader toolbar button and choose Save article.'}</p>{!query && view !== 'trash' && <small>Right-click the extension icon → Open your library to return. Saved copies keep text, links and tables; images and video are not included.</small>}</div>}
         </>}

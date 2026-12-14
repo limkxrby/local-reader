@@ -2,7 +2,14 @@
 
 A local-first read-later browser extension. Save article text to an offline library with no account, backend, analytics, or subscriptions.
 
-**Status: 1.1.0 published; 2.0.0 release candidate on `dev/local-reader-2.0` (verified in Phase 5, not yet submitted).** Store name: "Local Reader: Web to AI Context". Chrome/Edge Manifest V3, TypeScript, React, Mozilla Readability, DOMPurify, pdf.js (PDF text only) and IndexedDB. Public store submission and native Chrome/Edge release checks remain publisher tasks; see [RELEASE.md](RELEASE.md).
+## Two free modes in 2.1.0
+
+Choose **Classic Mode** or **AI Research Mode** in the toolbar popup or the library header. The choice stays in this browser profile and applies across extension tabs. Both modes share one library. Switching modes leaves your saved data intact. Full backups include research data even when you export from Classic.
+
+- **Classic Mode** opens a simpler reading layout. Save the current article, read offline, search, highlight, add notes, and export Markdown. Expand **Edit title and tags** to organize an article. The popup waits for Save before extracting the page.
+- **AI Research Mode** is the default for continuity with 2.0. It includes the Context Builder, prompts, collections, token estimates, AI responses and advanced exports. Switch back to access saved research at any time.
+
+The original 1.1.0 implementation is preserved at commit `4686122`. The 2.0.0 merge is `3944ad7`. See [release materials](docs/release/2.0.0/) for the historical 2.0 handoff. GitHub builds do not submit updates to the Chrome Web Store.
 
 ## Start in the cloud
 
