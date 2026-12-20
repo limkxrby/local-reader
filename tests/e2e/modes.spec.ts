@@ -10,8 +10,7 @@ test('Classic saves and reads offline, persists, and shares notes with AI Resear
     const library = await context.newPage();
     const base = 'chrome-extension://' + id;
     await library.goto(base + '/library.html');
-    await expect(library.getByLabel('Reader mode')).toHaveValue('research');
-    await library.getByLabel('Reader mode').selectOption('classic');
+    await expect(library.getByLabel('Reader mode')).toHaveValue('classic');
     await expect(library.getByText('AI responses')).toHaveCount(0);
     const popup = await openPopup(context, id, site);
     await expect(popup.locator('#copy')).toBeHidden();
@@ -36,6 +35,8 @@ test('Classic saves and reads offline, persists, and shares notes with AI Resear
     await builder.goto(base + '/context.html');
     await expect(builder.getByRole('heading', { name: 'Classic Mode' })).toBeVisible();
     await reader.getByLabel('Reader mode').selectOption('research');
+    await reader.reload();
+    await expect(reader.getByLabel('Reader mode')).toHaveValue('research');
     await expect(builder.getByRole('navigation', {name:'Sections'})).toBeVisible();
     await expect(reader.getByText('Copy for AI')).toBeVisible();
     await expect(reader.getByLabel('Article notes', { exact: true })).toHaveValue('Shared across modes');

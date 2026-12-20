@@ -7,7 +7,7 @@ A local-first read-later browser extension. Save article text to an offline libr
 Choose **Classic Mode** or **AI Research Mode** in the toolbar popup or the library header. The choice stays in this browser profile and applies across extension tabs. Both modes share one library. Switching modes leaves your saved data intact. Full backups include research data even when you export from Classic.
 
 - **Classic Mode** opens a simpler reading layout. Save the current article, read offline, search, highlight, add notes, and export Markdown. Expand **Edit title and tags** to organize an article. The popup waits for Save before extracting the page.
-- **AI Research Mode** is the default for continuity with 2.0. It includes the Context Builder, prompts, collections, token estimates, AI responses and advanced exports. Switch back to access saved research at any time.
+- **AI Research Mode** includes the Context Builder, prompts, collections, token estimates, AI responses and advanced exports. Switch modes to access saved research at any time. Classic Mode is the default when no preference has been saved.
 
 The original 1.1.0 implementation is preserved at commit `4686122`. The 2.0.0 merge is `3944ad7`. See [release materials](docs/release/2.0.0/) for the historical 2.0 handoff. GitHub builds do not submit updates to the Chrome Web Store.
 

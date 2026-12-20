@@ -1,6 +1,6 @@
 // Extension pages share this preference. Article and research stores are untouched.
 const key = 'local-reader-mode';
-export const isClassic = () => localStorage.getItem(key) === 'classic';
+export const isClassic = () => localStorage.getItem(key) !== 'research';
 
 export function setClassic(classic: boolean) {
   localStorage.setItem(key, classic ? 'classic' : 'research');
