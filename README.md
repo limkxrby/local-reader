@@ -2,7 +2,7 @@
 
 A local-first read-later browser extension. Save article text to an offline library with no account, backend, analytics, or subscriptions.
 
-## Two free modes in 2.1.0
+## Two free modes in 2.2.0
 
 Choose **Classic Mode** or **AI Research Mode** in the toolbar popup or the library header. The choice stays in this browser profile and applies across extension tabs. Both modes share one library. Switching modes leaves your saved data intact. Full backups include research data even when you export from Classic.
 

@@ -1,10 +1,10 @@
 # Local Reader privacy policy
 
-Applies to Local Reader 2.0.0 and 2.1.0. Updated December 14, 2026.
+Applies to Local Reader 2.0.0, 2.1.0 and 2.2.0. Updated December 22, 2026.
 
 ## Your library and mode preference
 
-Version 2.1.0 adds Classic Mode and AI Research Mode. Both use the same library. Switching modes hides or shows research tools and keeps existing data, including saved research. It does not revoke permissions or delete anything.
+Versions 2.1.0 and 2.2.0 include Classic Mode and AI Research Mode. Both use the same library. Switching modes hides or shows research tools and keeps existing data, including saved research. It does not revoke permissions or delete anything.
 
 When you choose a mode, Local Reader saves only the value "classic" or "research" under "local-reader-mode" in the extension’s localStorage in this browser profile. The popup and library use that choice when reopened. Local Reader does not send the preference anywhere, sync it between devices or include it in library backups. Change it in either selector. Clearing the preference restores the Classic Mode default. Version 2.0.0 has no mode selector.
 
