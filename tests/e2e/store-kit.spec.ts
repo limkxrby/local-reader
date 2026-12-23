@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { launch, openPopup, makePdf } from './helpers';
+import { launchResearch, openPopup, makePdf } from './helpers';
 
 // Generates the Chrome Web Store screenshots (1280×800) and promo tiles for 2.0 from the real
 // extension UI with demo content. Opt-in: LOCAL_READER_STORE_KIT=<output folder>.
@@ -23,7 +23,7 @@ test('store screenshots and promo tiles', async ({}, testInfo) => {
   const out = resolve(output!);
   await mkdir(join(out, 'screenshots'), { recursive: true });
   await mkdir(join(out, 'raw-screenshots'), { recursive: true });
-  const { context, id, close } = await launch(testInfo, { tabs: true });
+  const { context, id, close } = await launchResearch(testInfo, { tabs: true });
   const raw: { file: string; full: boolean }[] = [];
   const capture = async (name: string, target: Page | Locator, full = false) => {
     const file = join(out, 'raw-screenshots', `${name}.png`);

@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { clipboard, extensionRequests, launch, openPopup, shots } from './helpers';
+import { clipboard, extensionRequests, launchResearch, openPopup, shots } from './helpers';
 
 // AI Essentials (Phase 1) checks against the built extension in Chromium.
 
 test('copies AI-ready context from an unsaved page, opens an assistant and handles unreadable pages', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo);
+  const { context, id, close } = await launchResearch(testInfo);
   try {
     const page = await context.newPage();
     await page.goto('https://example.com/article');
@@ -69,7 +69,7 @@ test('copies AI-ready context from an unsaved page, opens an assistant and handl
 });
 
 test('previews, edits and exports a page in the Context Builder', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo);
+  const { context, id, close } = await launchResearch(testInfo);
   try {
     const empty = await context.newPage();
     await empty.setViewportSize({ width: 1280, height: 800 });
@@ -132,7 +132,7 @@ test('previews, edits and exports a page in the Context Builder', async ({}, tes
 });
 
 test('manages custom prompts and validates assistant settings', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo);
+  const { context, id, close } = await launchResearch(testInfo);
   try {
     const page = await context.newPage();
     await page.setViewportSize({ width: 1100, height: 900 });
@@ -205,7 +205,7 @@ test('manages custom prompts and validates assistant settings', async ({}, testI
 });
 
 test('adds Copy for AI, Context Builder and token estimates to saved articles', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo);
+  const { context, id, close } = await launchResearch(testInfo);
   try {
     const page = await context.newPage();
     await page.goto('https://example.com/article');
@@ -252,7 +252,7 @@ test('adds Copy for AI, Context Builder and token estimates to saved articles', 
 });
 
 test('reads a large page without blocking the popup', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo);
+  const { context, id, close } = await launchResearch(testInfo);
   try {
     const page = await context.newPage();
     await page.goto('https://example.com/large');

@@ -125,6 +125,7 @@ test('updates from the published 1.1.0 package without losing articles, highligh
     await page.goto(`chrome-extension://${updated.id}/library.html`);
     await page.getByRole('button', { name: /^Trash/ }).click();
     await expect(page.getByRole('heading', { name: 'Trashed draft', exact: true })).toBeVisible();
+    await page.getByLabel('Reader mode').selectOption('research');
     // The new features start empty and work on the upgraded data.
     await page.goto(`chrome-extension://${updated.id}/context.html`);
     await page.getByRole('button', { name: 'Add saved' }).first().click();

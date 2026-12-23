@@ -1,3 +1,4 @@
+import { selectResearch } from './helpers';
 import { test, expect, chromium } from '@playwright/test';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -27,6 +28,7 @@ for (const channel of channels) {
       const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker', { timeout: 15_000 }).catch(() => null);
       test.skip(!worker, `${channel} did not load the unpacked extension from the command line.`);
       const id = new URL(worker!.url()).host;
+      await selectResearch(context, id);
       const version = await context.browser()?.version() ?? (await worker!.evaluate(() => navigator.userAgent));
       testInfo.annotations.push({ type: 'browser', description: `${channel} ${version}` });
       await context.route('https://example.com/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: article() }));

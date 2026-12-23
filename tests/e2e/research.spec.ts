@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { extensionRequests, launch, openPopup, paragraph, shots } from './helpers';
+import { extensionRequests, launchResearch, openPopup, paragraph, shots } from './helpers';
 
 // Research Workspaces (Phase 3): collections, context packages and full backups.
 
@@ -44,7 +44,7 @@ async function createCollection(library: Page, name: string, description = '') {
 }
 
 test('organises saved articles into collections and builds AI context from them', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo, { pages });
+  const { context, id, close } = await launchResearch(testInfo, { pages });
   try {
     await saveAll(context, id);
     const library = await openLibrary(context, id);
@@ -55,7 +55,7 @@ test('organises saved articles into collections and builds AI context from them'
     await sidebar(library).getByRole('button', { name: 'New collection' }).click();
     await library.getByRole('button', { name: 'Market Research', exact: true }).click();
     await expect(library.getByLabel('Name', { exact: true })).toHaveValue('Market Research');
-    await library.getByLabel('Description (optional)').fill('Pricing and demand for the launch.');
+    await library.getByLabel('Description (optional)').fill('Pricing and demand for the launchResearch.');
     await library.screenshot({ path: join(shots, 'collection-new.png') });
     await library.getByRole('button', { name: 'Create collection' }).click();
     await expect(library.getByRole('heading', { level: 1, name: 'Market Research' })).toBeVisible();
@@ -135,7 +135,7 @@ test('organises saved articles into collections and builds AI context from them'
 });
 
 test('saves context packages as live references or snapshots and reports changed and missing sources', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo, { pages });
+  const { context, id, close } = await launchResearch(testInfo, { pages });
   try {
     await saveAll(context, id);
     const library = await openLibrary(context, id);
@@ -238,7 +238,7 @@ test('saves context packages as live references or snapshots and reports changed
 });
 
 test('backs up and restores collections and packages, rejects damaged backups, and archives collections', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo, { pages });
+  const { context, id, close } = await launchResearch(testInfo, { pages });
   try {
     await saveAll(context, id);
     const library = await openLibrary(context, id);

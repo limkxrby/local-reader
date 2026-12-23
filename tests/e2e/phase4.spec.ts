@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clipboard, extensionRequests, launch, makePdf, openPopup, paragraph, shots } from './helpers';
+import { clipboard, extensionRequests, launch, launchResearch, makePdf, openPopup, paragraph, shots } from './helpers';
 
 // Advanced research tools (Phase 4) in the built extension running in Chromium.
 
@@ -17,7 +17,7 @@ const report = makePdf([
 ], { title: 'Q3 research report', author: 'Dana Writer', date: 'D:20240115093000Z' });
 
 test('reads PDFs from this computer and from tabs, offline, and reports unreadable files', async ({}, testInfo) => {
-  const { context, id, requests, close } = await launch(testInfo, { tabs: true, pages: {
+  const { context, id, requests, close } = await launchResearch(testInfo, { tabs: true, pages: {
     '/files/brief.pdf': { contentType: 'application/pdf', body: makePdf([['Tab brief', '', 'A PDF opened in a browser tab.']], { title: 'Browser tab brief' }) },
   } });
   try {
@@ -100,7 +100,7 @@ const install = `<p>${paragraph}</p><p>Install the command line tool, then check
 local-tool --version</code></pre><table><tr><th>Platform</th><th>Command</th></tr><tr><td>Windows</td><td>winget install tool</td></tr></table><p>${paragraph}</p>`;
 
 test('collects documentation pages from one section, without cookies, and handles failures', async ({}, testInfo) => {
-  const { context, id, requests, close } = await launch(testInfo, { pages: {
+  const { context, id, requests, close } = await launchResearch(testInfo, { pages: {
     '/docs/guide/start': docPage('Getting started', `<p>${paragraph}</p>`, nav),
     '/docs/guide/install': docPage('Install', install),
     '/docs/guide/install-copy': docPage('Install (mirror)', `${install}<p>Mirrored by a partner site.</p>`),
@@ -177,7 +177,7 @@ test('switches export formats, redacts before copying and downloading, and keeps
   const sensitive = `<html><head><meta charset="utf-8"><title>Customer interview</title></head><body><article><h1>Customer interview</h1>
     <p>${paragraph} Reach Jane at jane.doe@example.org or +44 20 7946 0958.</p><p>Card 4111 1111 1111 1111 was used. ${paragraph}</p>
     <pre><code>export API_KEY=sk-proj-abcdefghijklmnopqrstuvwx1234</code></pre><p>Project Falcon is confidential. Ünïcode “quotes” &amp; &lt;tags&gt;. ${paragraph}</p></article></body></html>`;
-  const { context, id, close } = await launch(testInfo, { pages: { '/interview': sensitive } });
+  const { context, id, close } = await launchResearch(testInfo, { pages: { '/interview': sensitive } });
   try {
     const page = await context.newPage();
     await page.goto('https://example.com/interview');
@@ -286,7 +286,7 @@ const saved = (n: number, title: string) => ({ url: `https://example.com/saved/$
   annotations: [{ id: `h${n}`, quote: `${title} body`, prefix: '', suffix: '', note: 'Key', createdAt: 1 }] });
 
 test('keeps AI responses with their citations, exports Obsidian notes and restores everything', async ({}, testInfo) => {
-  const { context, id, close, restart } = await launch(testInfo);
+  const { context, id, close, restart } = await launchResearch(testInfo);
   let ctx = context, extId = id;
   try {
     let library = await ctx.newPage();
@@ -383,7 +383,7 @@ test('keeps AI responses with their citations, exports Obsidian notes and restor
     const backup = JSON.parse(await readFile((await backupDownload.path())!, 'utf8'));
     expect(backup.aiResponses.map((r: { title: string }) => r.title).sort()).toEqual(['Local model answer', 'Pricing answer (edited)']);
     expect(backup.aiResponses.find((r: { title: string }) => r.title === 'Local model answer').sources).toEqual([{ id: 'S1', title: 'Field notes', url: 'https://example.com/field' }]);
-    const fresh = await launch(testInfo);
+    const fresh = await launchResearch(testInfo);
     try {
       const other = await fresh.context.newPage();
       await other.goto(`chrome-extension://${fresh.id}/library.html`);
@@ -424,6 +424,7 @@ test('upgrades a Phase 3 database to version 4 and keeps the library working', a
       open.onerror = () => fail(open.error);
     }), [{ ...saved(9, 'Phase 3 article'), state: 'unread', favorite: false, source: 'saved', deleted: false }]);
     await page.goto(`chrome-extension://${id}/library.html`);
+    await page.getByLabel('Reader mode').selectOption('research');
     await expect(page.getByText('1 saved', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /AI responses/ })).toContainText('0');
     await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /Old collection/ }).click();

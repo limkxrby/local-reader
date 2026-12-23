@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { launch, openPopup, paragraph } from './helpers';
+import { launchResearch, openPopup, paragraph } from './helpers';
 
 // Automated accessibility checks on every extension page, in light and dark mode:
 // accessible names, text contrast (WCAG AA), visible keyboard focus, dialog focus handling
@@ -70,7 +70,7 @@ async function focusAudit(page: Page, name: string, findings: Finding[], stops =
 
 test('extension pages meet basic accessibility checks in light and dark mode', async ({}, testInfo) => {
   test.setTimeout(240_000);
-  const { context, id, close } = await launch(testInfo, { tabs: true });
+  const { context, id, close } = await launchResearch(testInfo, { tabs: true });
   const findings: Finding[] = [];
   try {
     const lib = await context.newPage();

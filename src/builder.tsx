@@ -159,7 +159,7 @@ function App() {
 
   return <div className="app">
     <header className="top">
-      <a className="brand" href="library.html"><img src="icons/icon-32.png" alt="" width="24" height="24" /><span>Local Reader</span></a>
+      <a className="brand" href="library.html"><img src="icons/icon-32.png" srcSet="icons/icon-48.png 1.5x, icons/icon-64.png 2x, icons/icon-128.png 4x" alt="" width="32" height="32" /><span>Local Reader</span></a>
       <nav aria-label="Sections">{tabs.map(([id, label]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}>{label}</button>)}<a href="library.html">Library</a></nav>
       <span className="local" title="Processed on this device. Nothing is uploaded."><span aria-hidden="true" />Processed locally</span>
     </header>

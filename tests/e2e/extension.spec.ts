@@ -44,6 +44,7 @@ test('reads offline, searches, restores a backup, and imports Pocket bookmarks',
     const remoteRequests: string[] = [];
     reader.on('request', request => { if (/^https?:/.test(request.url())) remoteRequests.push(request.url()); });
     await reader.goto(`chrome-extension://${id}/library.html`);
+    await reader.getByLabel('Reader mode').selectOption('research');
     const seed = { format: 'local-reader', version: 2, articles: [{ url: 'https://example.com/story', title: 'A lasting library', byline: '', content: `<p>${paragraph}</p>`, text: paragraph, savedAt: 1_700_000_000_000, tags: [], state: 'unread', favorite: false, source: 'saved' }] };
     await reader.getByLabel('Restore backup file').setInputFiles({ name: 'seed.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(seed)) });
     await expect(reader.getByRole('status')).toContainText('Restored 1 article');

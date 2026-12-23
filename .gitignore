@@ -5,5 +5,4 @@ test-results/
 *.zip
 .env*
 !.env.example
-public/icons/
 public/THIRD_PARTY_NOTICES.txt

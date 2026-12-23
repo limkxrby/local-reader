@@ -169,7 +169,7 @@ function App() {
 
   return <>
     <header className="top">
-      <a className="brand" href="library.html" onClick={e => { e.preventDefault(); setView('all'); navigate({}); }}><img src="icons/icon-32.png" alt="" width="24" height="24" /><span>Local Reader</span></a>
+      <a className="brand" href="library.html" onClick={e => { e.preventDefault(); setView('all'); navigate({}); }}><img src="icons/icon-32.png" srcSet="icons/icon-48.png 1.5x, icons/icon-64.png 2x, icons/icon-128.png 4x" alt="" width="32" height="32" /><span>Local Reader</span></a>
       <ModeSwitch />
       {!classic && <nav aria-label="Sections">
         <a href="context.html">Context Builder</a>

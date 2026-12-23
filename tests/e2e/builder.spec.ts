@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { join } from 'node:path';
-import { clipboard, extensionRequests, launch, openPopup, shots, storedDraft } from './helpers';
+import { clipboard, extensionRequests, launchResearch, openPopup, shots, storedDraft } from './helpers';
 
 // AI Context Builder (Phase 2) checks against the built extension in Chromium.
 
@@ -16,7 +16,7 @@ const retryBody = `<article><h1>Retry study</h1>${Array.from({ length: 6 }, (_, 
 const preview = (page: Page) => page.getByLabel('Exact text that will be copied');
 
 test('collects selected tabs into a research package with budgets, content modes and optimisation', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo, { tabs: true, pages: {
+  const { context, id, close } = await launchResearch(testInfo, { tabs: true, pages: {
     '/second': second, '/retry': '<html><head><title>Retry study</title></head><body><div id="app"></div></body></html>',
   } });
   try {
@@ -160,7 +160,7 @@ test('collects selected tabs into a research package with budgets, content modes
 });
 
 test('asks before listing tabs and explains the access it needs', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo);
+  const { context, id, close } = await launchResearch(testInfo);
   try {
     const page = await context.newPage();
     await page.goto('https://example.com/article');
@@ -192,7 +192,7 @@ test('asks before listing tabs and explains the access it needs', async ({}, tes
 });
 
 test('adds saved articles and keeps a large collected page responsive', async ({}, testInfo) => {
-  const { context, id, close } = await launch(testInfo, { tabs: true });
+  const { context, id, close } = await launchResearch(testInfo, { tabs: true });
   try {
     // A saved article with a note, added from the library picker.
     const page = await context.newPage();

@@ -1,3 +1,4 @@
+import { selectResearch } from './helpers';
 import { test, expect, chromium, type BrowserContext, type Page } from '@playwright/test';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -81,6 +82,7 @@ test.describe('real websites (opt-in)', () => {
     try {
       const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
       const id = new URL(worker.url()).host;
+      await selectResearch(context, id);
       for (const [i, entry] of pages.entries()) {
         const result: Record<string, unknown> = { kind: entry.kind };
         results.push(result);

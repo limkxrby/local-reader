@@ -4,13 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Local Reader</title>
+    <link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png" />
+    <link rel="icon" type="image/png" sizes="20x20" href="icons/icon-20.png" />
+    <link rel="icon" type="image/png" sizes="24x24" href="icons/icon-24.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png" />
+    <link rel="icon" type="image/png" sizes="40x40" href="icons/icon-40.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="icons/icon-48.png" />
+
     <link rel="stylesheet" href="popup.css" />
     <script type="module" src="popup.js"></script>
   </head>
   <body>
     <main>
       <header>
-        <img src="icons/icon-32.png" alt="" width="28" height="28" />
+        <img src="icons/icon-32.png" srcset="icons/icon-48.png 1.5x, icons/icon-64.png 2x, icons/icon-128.png 4x" alt="" width="32" height="32" />
         <strong>Local Reader</strong>
         <span class="local" title="Pages are read and processed on this device. Nothing is uploaded."><span aria-hidden="true"></span>Local</span>
       </header>

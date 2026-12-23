@@ -6,7 +6,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 // Shared harness for the 2.0 browser tests. All websites are served by Playwright
 // routes and DNS is blocked, so nothing contacts the real internet.
 
-export const shots = resolve('docs/screenshots/phase-4');
+export const shots = resolve(process.env.LOCAL_READER_SHOTS ?? 'docs/screenshots/phase-4');
 export const paragraph = 'Local research works best when sources stay close at hand. Researchers save pages, mark passages and return to them when writing. A clean copy keeps the argument readable without menus or advertising. ';
 export const article = (extra = '') => `<html><head><title>Field guide | Example News</title>
 <meta property="article:published_time" content="2025-06-01T10:00:00Z"><meta name="author" content="Dana Writer"></head><body>
@@ -151,4 +151,26 @@ export function makePdf(pages: string[][], options: { title?: string; author?: s
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
   out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R${encrypt ? ` /Encrypt ${encrypt} 0 R /ID [<${'01'.repeat(16)}> <${'01'.repeat(16)}>]` : ''} >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
+}
+
+export async function selectResearch(context: BrowserContext, id: string) {
+  const library = await context.newPage();
+  try {
+    await library.goto('chrome-extension://' + id + '/library.html');
+    await library.getByLabel('Reader mode').selectOption('research');
+    await expect(library.getByText('AI responses', { exact: true })).toBeVisible();
+  } finally {
+    await library.close();
+  }
+}
+
+export async function launchResearch(...args: Parameters<typeof launch>) {
+  const session = await launch(...args);
+  try {
+    await selectResearch(session.context, session.id);
+    return session;
+  } catch (error) {
+    await session.close();
+    throw error;
+  }
 }
